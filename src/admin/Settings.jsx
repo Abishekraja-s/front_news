@@ -191,12 +191,22 @@ const Settings = () => {
       await settingService.update(payload);
       const { data } = await settingService.getAll();
       if (data?.data) {
+        const loaded = data.data;
         setSettings((prev) => ({
-          ...data.data,
+          ...loaded,
+          // Keep brand assets from dedicated upload API — never wipe on Save
+          headerLogo: loaded.headerLogo || prev.headerLogo || brandAssets.headerLogo,
+          footerLogo: loaded.footerLogo || prev.footerLogo || brandAssets.footerLogo,
+          favicon: loaded.favicon || prev.favicon || brandAssets.favicon,
           resendApiKey: prev.resendApiKey || '',
           brevoApiKey: prev.brevoApiKey || '',
           smtpPassword: prev.smtpPassword || '',
         }));
+        setBrandAssets({
+          headerLogo: loaded.headerLogo || brandAssets.headerLogo || null,
+          footerLogo: loaded.footerLogo || brandAssets.footerLogo || null,
+          favicon: loaded.favicon || brandAssets.favicon || null,
+        });
       }
       toast.success('Settings saved');
     } catch {
@@ -273,9 +283,13 @@ const Settings = () => {
 
       <form onSubmit={handleSubmit} className="space-y-6 max-w-3xl">
         <div className="admin-card">
-          <h2 className="font-semibold text-slate-900 dark:text-slate-100 mb-4 pb-2 border-b border-slate-100 dark:border-slate-700">
+          <h2 className="font-semibold text-slate-900 dark:text-slate-100 mb-2 pb-2 border-b border-slate-100 dark:border-slate-700">
             Branding
           </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+            Logos are stored in the database (not the server disk), so they stay after Netlify / Render deploys.
+            Re-upload each logo once after this update if an old file went missing.
+          </p>
           <div className="space-y-4">
             {BRAND_FIELDS.map(({ key, label, hint }) => (
               <BrandUploadField

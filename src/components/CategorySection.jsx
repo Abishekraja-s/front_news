@@ -433,70 +433,60 @@ const LayoutStack = ({ articles }) => (
   </div>
 );
 
-/** Big top story (image + text below) + two cards underneath — no text on image */
+/** Clean equal cards — compact image, category pill, title, date (no oversized hero) */
 const LayoutMagazine = ({ articles }) => {
-  const [main, ...rest] = articles || [];
-  if (!main) return null;
-  const below = rest.slice(0, 2);
+  const list = (articles || []).slice(0, 3);
+  if (!list.length) return null;
   return (
-    <div className="space-y-3 sm:space-y-4">
-      <Link
-        to={getArticlePath(main)}
-        className="group flex flex-col overflow-hidden rounded-2xl bg-white ring-1 ring-stone-200/80 shadow-lift hover:ring-brand-300 transition-all"
-      >
-        <div className="relative aspect-[16/9] sm:aspect-[2.2/1] overflow-hidden bg-stone-100">
-          <NewsImage
-            src={main.featuredImage}
-            seed={main.slug}
-            alt={main.imageAlt || main.title}
-            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-            loading="lazy"
-          />
-        </div>
-        <div className="p-4 sm:p-5 md:p-6">
-          {catName(main) ? (
-            <span className="inline-flex rounded-md bg-red-50 text-red-700 px-2 py-0.5 text-[10px] font-bold mb-2">
-              {catName(main)}
-            </span>
-          ) : null}
-          <h3 className="text-lg sm:text-2xl md:text-3xl font-bold font-tamil text-slate-900 leading-snug line-clamp-3 group-hover:text-brand-800">
-            {main.title}
-          </h3>
-          {main.excerpt ? (
-            <p className="mt-2 text-sm text-slate-500 line-clamp-2 max-w-3xl">{main.excerpt}</p>
-          ) : null}
-          <div className="mt-4 flex justify-end">
-            <ArrowCircle />
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-3.5">
+      {list.map((a, i) => (
+        <Link
+          key={a._id}
+          to={getArticlePath(a)}
+          className={`group flex flex-col overflow-hidden rounded-2xl bg-white ring-1 ring-stone-200/70 shadow-[0_2px_10px_rgba(15,23,42,0.05)] hover:shadow-[0_8px_22px_rgba(15,23,42,0.1)] hover:ring-brand-300/80 transition-all duration-300 ${
+            i === 0 ? 'sm:col-span-2 lg:col-span-1' : ''
+          }`}
+        >
+          <div className="relative aspect-[16/10] overflow-hidden bg-stone-100">
+            <NewsImage
+              src={a.featuredImage}
+              seed={a.slug}
+              alt={a.imageAlt || a.title}
+              className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+              loading="lazy"
+              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+            />
+            {i === 0 ? (
+              <span className="absolute left-2.5 top-2.5 rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm">
+                Top
+              </span>
+            ) : null}
           </div>
-        </div>
-      </Link>
-      {below.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-          {below.map((a) => (
-            <Link
-              key={a._id}
-              to={getArticlePath(a)}
-              className="group flex flex-col overflow-hidden rounded-2xl bg-white ring-1 ring-stone-200/80 shadow-soft hover:shadow-lift transition-all"
-            >
-              <div className="aspect-[16/9] overflow-hidden bg-stone-100">
-                <NewsImage
-                  src={a.featuredImage}
-                  seed={a.slug}
-                  alt={a.imageAlt || a.title}
-                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                  loading="lazy"
-                />
-              </div>
-              <div className="p-3.5 flex items-start justify-between gap-2">
-                <h3 className="text-sm font-bold font-tamil text-slate-900 line-clamp-3 group-hover:text-brand-800 leading-snug">
-                  {a.title}
-                </h3>
-                <ArrowCircle />
-              </div>
-            </Link>
-          ))}
-        </div>
-      ) : null}
+          <div className="flex flex-1 flex-col p-3 sm:p-3.5">
+            {catName(a) ? (
+              <span className="mb-1.5 inline-flex self-start rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 ring-1 ring-teal-100 font-tamil">
+                {catName(a)}
+              </span>
+            ) : null}
+            <h3 className="text-[13px] sm:text-sm font-bold font-tamil text-slate-900 leading-snug line-clamp-2 group-hover:text-brand-700 transition-colors">
+              {a.title}
+            </h3>
+            <div className="mt-auto flex items-center justify-between gap-2 pt-3">
+              <span className="text-[11px] text-slate-400 tabular-nums">
+                {shortDate(a.publishedAt || a.createdAt)}
+              </span>
+              <span
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-brand-700 text-white shadow-sm transition-transform group-hover:translate-x-0.5"
+                aria-hidden
+              >
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
+                </svg>
+              </span>
+            </div>
+          </div>
+        </Link>
+      ))}
     </div>
   );
 };

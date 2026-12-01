@@ -27,82 +27,74 @@ const SectionFallback = ({ h = 160 }) => (
   <div className="mb-8 rounded-2xl bg-stone-100/80 animate-pulse" style={{ minHeight: h }} aria-hidden />
 );
 
-/** Fetches albums only after LazyMount — keeps initial homepage free */
-const HomeAlbumsBlock = () => {
-  const [albums, setAlbums] = useState([]);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    let cancelled = false;
-    albumService
-      .getPublic({ page: 1, limit: 8 })
-      .then(({ data }) => {
-        if (!cancelled) setAlbums(data.data || []);
-      })
-      .catch(() => {
-        if (!cancelled) setAlbums([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  return <ExploreAlbumsSection albums={albums} loading={loading} />;
-};
-
 const CAT_BATCH = 4;
 
 const Home = () => {
   const [featured, setFeatured] = useState([]);
   const [latest, setLatest] = useState([]);
   const [recentUpdated, setRecentUpdated] = useState([]);
-  const [breaking, setBreaking] = useState([]);
+  const [importantNews, setImportantNews] = useState([]);
+  const [breakingNews, setBreakingNews] = useState([]);
   const [popular, setPopular] = useState([]);
+  const [albums, setAlbums] = useState([]);
+  const [albumsLoading, setAlbumsLoading] = useState(true);
   const [categoryData, setCategoryData] = useState({});
   const [homeCatSlugs, setHomeCatSlugs] = useState(CATEGORY_SLUGS);
   const [heroLoading, setHeroLoading] = useState(true);
   const [catsLoading, setCatsLoading] = useState(true);
+
+  // Which category sections are enabled on homepage (admin Categories → Homepage)
+  useEffect(() => {
+    let cancelled = false;
+    categoryService
+      .getAll({ homepage: 'true' })
+      .then(({ data }) => {
+        if (cancelled) return;
+        const enabled = new Set((data.data || []).map((c) => c.slug));
+        const ordered = SITE_CATEGORIES.map((c) => c.slug).filter((slug) => enabled.has(slug));
+        setHomeCatSlugs(ordered.length ? ordered : CATEGORY_SLUGS);
+      })
+      .catch(() => {
+        if (!cancelled) setHomeCatSlugs(CATEGORY_SLUGS);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Critical path only — paint hero ASAP (do not wait for 20 category APIs)
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [featuredRes, latestRes, recentRes, breakingRes, popularRes] = await Promise.allSettled([
-          articleService.getFeatured(),
-          // Real latest news by publish date (not old seeds with bumped updatedAt)
-          articleService.getLatest(12, { by: 'published' }),
-          // Truly recently updated: updated in 7d AND published within 30d
-          articleService.getLatest(10, { by: 'updated', days: 7 }),
-          articleService.getBreaking(10),
-          articleService.getPopular(5, 7),
-        ]);
+        const [featuredRes, latestRes, recentRes, popularRes, importantRes, breakingRes] =
+          await Promise.allSettled([
+            articleService.getFeatured(),
+            articleService.getLatest(12, { by: 'published' }),
+            articleService.getLatest(10, { by: 'updated', days: 7 }),
+            articleService.getPopular(5),
+            articleService.getImportant(10),
+            articleService.getBreaking(50),
+          ]);
         if (cancelled) return;
         setFeatured(
-          (featuredRes.status === 'fulfilled' ? featuredRes.value.data.data || [] : []).slice(0, 5)
+          featuredRes.status === 'fulfilled' ? featuredRes.value.data.data || [] : []
         );
         const latestList =
           latestRes.status === 'fulfilled' ? latestRes.value.data.data || [] : [];
         const recentList =
           recentRes.status === 'fulfilled' ? recentRes.value.data.data || [] : [];
+        const importantList =
+          importantRes.status === 'fulfilled' ? importantRes.value.data.data || [] : [];
+        const breakingList =
+          breakingRes.status === 'fulfilled' ? breakingRes.value.data.data || [] : [];
         setLatest(latestList);
         setRecentUpdated(recentList.length ? recentList : latestList.slice(0, 10));
-        setBreaking(
-          (breakingRes.status === 'fulfilled' ? breakingRes.value.data.data || [] : []).slice(0, 10)
-        );
+        setImportantNews(importantList.slice(0, 10));
+        setBreakingNews(breakingList);
         const popularRaw =
           popularRes.status === 'fulfilled' ? popularRes.value.data.data || [] : [];
-        // Client safety net: only last 7 days
-        const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-        setPopular(
-          popularRaw
-            .filter((a) => {
-              const t = new Date(a.publishedAt || a.createdAt || 0).getTime();
-              return Number.isFinite(t) && t >= weekAgo;
-            })
-            .slice(0, 5)
-        );
+        setPopular(popularRaw.slice(0, 5));
       } catch (err) {
         console.error(err);
       } finally {
@@ -114,29 +106,27 @@ const Home = () => {
     };
   }, []);
 
-  // Homepage category visibility + article batches — wait until hero finishes
+  // Homepage albums carousel
   useEffect(() => {
-    if (heroLoading) return undefined;
     let cancelled = false;
     (async () => {
+      setAlbumsLoading(true);
       try {
-        const { data } = await categoryService.getAll({ homepage: 'true' });
-        if (cancelled) return;
-        const enabled = new Set((data.data || []).map((c) => c.slug));
-        const ordered = SITE_CATEGORIES.map((c) => c.slug).filter((slug) => enabled.has(slug));
-        setHomeCatSlugs(ordered.length ? ordered : CATEGORY_SLUGS);
+        const { data } = await albumService.getPublic({ limit: 12, page: 1 });
+        if (!cancelled) setAlbums(data.data || []);
       } catch {
-        if (!cancelled) setHomeCatSlugs(CATEGORY_SLUGS);
+        if (!cancelled) setAlbums([]);
+      } finally {
+        if (!cancelled) setAlbumsLoading(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [heroLoading]);
+  }, []);
 
   // Categories in small batches after hero — only admin-enabled homepage sections
   useEffect(() => {
-    if (heroLoading) return undefined;
     let cancelled = false;
     (async () => {
       setCatsLoading(true);
@@ -148,7 +138,7 @@ const Home = () => {
           await Promise.all(
             batch.map(async (slug) => {
               try {
-                const { data } = await articleService.getByCategory(slug, 1, 4);
+                const { data } = await articleService.getByCategory(slug, 1, 6);
                 next[slug] = data.data || [];
               } catch {
                 next[slug] = [];
@@ -164,22 +154,26 @@ const Home = () => {
     return () => {
       cancelled = true;
     };
-  }, [homeCatSlugs, heroLoading]);
+  }, [homeCatSlugs]);
 
-  const heroArticle = latest[0] || recentUpdated[0] || featured[0] || null;
-  const heroId = heroArticle ? String(heroArticle._id) : '';
-  // Sidebar: admin "Latest" checkbox — max 5
-  const sidebarFeatured = featured
-    .filter((a) => String(a._id) !== heroId)
-    .slice(0, 5);
-  // முக்கிய செய்திகள்: admin "Breaking" checkbox — max 10
-  const breakingCards = breaking
-    .filter((a) => String(a._id) !== heroId)
-    .slice(0, 10);
+  // Top Featured scroll: all Breaking records; fallback to latest/featured if none
+  const featuredCards =
+    breakingNews.length > 0
+      ? breakingNews
+      : [latest[0] || recentUpdated[0] || featured[0]].filter(Boolean);
+  const heroId = featuredCards[0] ? String(featuredCards[0]._id) : '';
+  const restLatest = latest.filter((a) => String(a._id) !== heroId);
+  const sidebarLatest = restLatest.slice(0, 6);
+  const importantCards = importantNews.slice(0, 10);
 
-  const recentScroll = useHorizontalScroll({
-    deps: [breakingCards.length, heroLoading],
+  const importantScroll = useHorizontalScroll({
+    deps: [importantCards.length, heroLoading],
     autoplayMs: 4500,
+  });
+
+  const featuredScroll = useHorizontalScroll({
+    deps: [featuredCards.length, heroLoading],
+    autoplayMs: 5000,
   });
 
   return (
@@ -207,56 +201,76 @@ const Home = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
-            <div className="lg:col-span-2">
-              {heroArticle ? <FeaturedNews article={heroArticle} /> : null}
+            {/* Top Featured — full-width cards on mobile (no side peek/clip) */}
+            <div className="lg:col-span-2 min-w-0 w-full overflow-hidden">
+              {featuredCards.length > 0 && (
+                <section className="relative w-full max-w-full" aria-label="Featured articles">
+                  <div
+                    ref={featuredScroll.ref}
+                    className="flex w-full overflow-x-auto overscroll-x-contain scroll-smooth snap-x snap-mandatory scrollbar-hide touch-pan-x select-none"
+                    style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x pan-y' }}
+                  >
+                    {featuredCards.map((article, i) => (
+                      <div
+                        key={article._id}
+                        data-hscroll-item
+                        className="shrink-0 w-full min-w-full max-w-full basis-full snap-start snap-always box-border"
+                      >
+                        <FeaturedNews article={article} priority={i === 0} />
+                      </div>
+                    ))}
+                  </div>
+
+                  {featuredCards.length > 1 && (
+                    <div
+                      className="mt-3 sm:mt-4 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 px-2"
+                      role="tablist"
+                      aria-label="Featured slides"
+                    >
+                      {featuredCards.map((article, i) => {
+                        const active = i === featuredScroll.pageIndex;
+                        return (
+                          <button
+                            key={`hero-featured-pill-${article._id}`}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            aria-label={`Go to featured ${i + 1}`}
+                            onClick={() => featuredScroll.scrollToIndex(i)}
+                            className={`rounded-full transition-all duration-300 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-lime-400/60 ${
+                              active
+                                ? 'h-1.5 w-7 sm:w-8 bg-lime-400'
+                                : 'h-1.5 w-4 sm:w-5 bg-stone-300/90 hover:bg-stone-400/90'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              )}
             </div>
             <div className="space-y-6">
-              <LatestNews articles={sidebarFeatured} />
+              <LatestNews articles={sidebarLatest} />
               <PopularNews articles={popular} />
             </div>
           </div>
         )}
 
-        {!heroLoading && breakingCards.length > 0 && (
+        {!heroLoading && importantCards.length > 0 && (
           <section className="mb-8 relative">
-            <div className="flex items-end justify-between gap-3 mb-4">
-              <div>
-                <h2 className="text-lg sm:text-xl font-bold text-news-dark font-tamil">
-                  முக்கிய செய்திகள்
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">Important news</p>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  aria-label="Previous"
-                  disabled={!recentScroll.canLeft}
-                  onClick={() => recentScroll.scrollByDir(-1)}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white border border-slate-200 text-slate-700 shadow-sm disabled:opacity-30 hover:bg-slate-50"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  aria-label="Next"
-                  disabled={!recentScroll.canRight}
-                  onClick={() => recentScroll.scrollByDir(1)}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-brand-600 text-white shadow-sm disabled:opacity-30 hover:brightness-110"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
-                  </svg>
-                </button>
-              </div>
+            <div className="mb-4">
+              <h2 className="text-lg sm:text-xl font-bold text-news-dark font-tamil">
+                முக்கிய செய்திகள்
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">Important news</p>
             </div>
             <div
-              ref={recentScroll.ref}
-              className="flex gap-3 overflow-x-auto overscroll-x-contain pb-2 snap-x snap-mandatory scrollbar-hide select-none"
+              ref={importantScroll.ref}
+              className="flex gap-3 overflow-x-auto overscroll-x-contain pb-2 snap-x snap-mandatory scrollbar-hide touch-pan-x select-none"
               style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x pan-y' }}
             >
-              {breakingCards.map((article) => (
+              {importantCards.map((article) => (
                 <div
                   key={article._id}
                   data-hscroll-item
@@ -266,6 +280,32 @@ const Home = () => {
                 </div>
               ))}
             </div>
+            {importantScroll.pageCount > 1 && (
+              <div
+                className="mt-4 flex items-center justify-center gap-2"
+                role="tablist"
+                aria-label="Important news slides"
+              >
+                {Array.from({ length: importantScroll.pageCount }).map((_, i) => {
+                  const active = i === importantScroll.pageIndex;
+                  return (
+                    <button
+                      key={`important-pill-${i}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      aria-label={`Go to news ${i + 1}`}
+                      onClick={() => importantScroll.scrollToIndex(i)}
+                      className={`h-1.5 rounded-full transition-all duration-300 ${
+                        active
+                          ? 'w-8 bg-lime-400 shadow-sm'
+                          : 'w-5 bg-slate-300/80 dark:bg-slate-500/60 hover:bg-slate-400/80'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            )}
           </section>
         )}
 
@@ -284,43 +324,37 @@ const Home = () => {
           </Suspense>
         </LazyMount>
 
-        <LazyMount minHeight={220} rootMargin="160px">
-          <div className="w-full min-w-0">
-            <CategoryScrollSection />
-          </div>
-        </LazyMount>
-        <LazyMount minHeight={140} rootMargin="160px">
-          <div className="w-full min-w-0">
-            <FeaturePortalCards />
-          </div>
-        </LazyMount>
+        <div className="w-full min-w-0">
+          <CategoryScrollSection />
+        </div>
+        <div className="w-full min-w-0">
+          <FeaturePortalCards />
+        </div>
 
-        <LazyMount minHeight={220} rootMargin="160px">
-          <div className="w-full min-w-0">
-            <CategoryDeckSection />
-          </div>
-        </LazyMount>
+        <div className="w-full min-w-0">
+          <CategoryDeckSection />
+        </div>
 
-        <LazyMount minHeight={320} rootMargin="120px">
-          <Suspense fallback={<SectionFallback h={320} />}>
-            <HomeAlbumsBlock />
+        <LazyMount minHeight={360} rootMargin="280px">
+          <Suspense fallback={<SectionFallback h={360} />}>
+            <div className="mb-8">
+              <ExploreAlbumsSection albums={albums} loading={albumsLoading} />
+            </div>
           </Suspense>
         </LazyMount>
 
-        <LazyMount minHeight={420} rootMargin="120px">
+        <LazyMount minHeight={420}>
           <Suspense fallback={<SectionFallback h={420} />}>
             <DistrictNews />
           </Suspense>
         </LazyMount>
 
-        <LazyMount minHeight={140} rootMargin="100px">
-          <div className="w-full min-w-0 flex justify-center">
-            <FeaturePortalCards centered className="w-full" />
-          </div>
-        </LazyMount>
+        <div className="w-full min-w-0">
+          <FeaturePortalCards />
+        </div>
 
         {homeCatSlugs.map((slug) => (
-          <LazyMount key={slug} minHeight={200} rootMargin="120px">
+          <LazyMount key={slug} minHeight={200} rootMargin="240px">
             <CategorySection
               title={CATEGORY_TITLES[slug]}
               slug={slug}
@@ -330,14 +364,13 @@ const Home = () => {
           </LazyMount>
         ))}
 
-        {/* Gov + Google last — tight rootMargin so they don't fetch until near bottom */}
-        <LazyMount minHeight={420} rootMargin="80px">
+        <LazyMount minHeight={420} rootMargin="320px">
           <Suspense fallback={<SectionFallback h={420} />}>
             <GovernmentNotificationsSection />
           </Suspense>
         </LazyMount>
 
-        <LazyMount minHeight={280} rootMargin="80px">
+        <LazyMount minHeight={280}>
           <Suspense fallback={<SectionFallback h={280} />}>
             <GoogleNewsSection />
           </Suspense>

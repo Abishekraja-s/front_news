@@ -76,7 +76,7 @@ const EditableLegalPage = ({ slug, fallbackTitle }) => {
   if (loading) {
     return (
       <StaticPage title={title}>
-        <p className="text-slate-500">Loading…</p>
+        <p className="text-slate-500 dark:text-slate-400">Loading…</p>
       </StaticPage>
     );
   }
@@ -94,7 +94,9 @@ const EditableLegalPage = ({ slug, fallbackTitle }) => {
       {content.intro ? <p>{content.intro}</p> : null}
       {(content.sections || []).map((section, idx) => (
         <div key={`${section.heading}-${idx}`}>
-          {section.heading ? <h2 className="text-xl font-bold mt-8 mb-3">{section.heading}</h2> : null}
+          {section.heading ? (
+            <h2 className="text-xl font-bold mt-8 mb-3 text-slate-900 dark:text-slate-50">{section.heading}</h2>
+          ) : null}
           {splitParagraphs(section.body).map((para, pIdx) => {
             const lines = para.split('\n').map((l) => l.trim()).filter(Boolean);
             const isList = lines.length > 1 && lines.every((l) => /^[•\-*]/.test(l));

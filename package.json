@@ -18,7 +18,8 @@
     "react-hot-toast": "^2.4.1",
     "react-i18next": "^17.0.13",
     "react-quill": "^2.0.0",
-    "react-router-dom": "^6.26.2"
+    "react-router-dom": "^6.26.2",
+    "transliteration": "^2.7.0"
   },
   "devDependencies": {
     "@types/react": "^18.3.5",

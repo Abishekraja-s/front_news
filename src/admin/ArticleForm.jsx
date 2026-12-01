@@ -16,6 +16,7 @@ import ImageUploadField from '../components/ImageUploadField';
 import ArticleSocialLinks from '../components/ArticleSocialLinks';
 import GeminiGeneratePanel from './GeminiGeneratePanel';
 import { useAuth } from '../context/AuthContext';
+import { slugify as translitSlugify } from 'transliteration';
 
 const STATUS_OPTIONS = ['DRAFT', 'PENDING', 'PUBLISHED', 'SCHEDULED', 'TRASH'];
 /** Authors can only draft or submit for admin review */
@@ -41,30 +42,29 @@ const slugFromPath = (path = '') => {
     .replace(/^-|-$/g, '');
 };
 
-/** URL slug from title (English + Tamil); keep combining marks for Tamil */
+/** English-only URL slug from title (Tamil → Latin transliteration) */
 const slugFromTitle = (title = '') => {
-  const text = String(title || '').trim().toLowerCase();
-  let base = text
-    .replace(/[^\p{L}\p{M}\p{N}\s-]+/gu, '')
-    .replace(/\s+/g, '-')
+  const text = String(title || '').trim();
+  let base = '';
+  try {
+    base = translitSlugify(text, { lowercase: true, separator: '-', allowedChars: 'a-zA-Z0-9-' }) || '';
+  } catch {
+    base = '';
+  }
+  base = String(base)
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 100);
-  if (!base || base.length < 2 || /^[\s.\-_:!|]+$/u.test(base)) {
-    base = text
-      .replace(/[^a-z0-9\s-]+/g, '')
-      .replace(/\s+/g, '-')
-      .replace(/-+/g, '-')
-      .replace(/^-|-$/g, '')
-      .slice(0, 80);
-  }
-  return base || '';
+  return base;
 };
 
 const isWeakSlug = (slug = '') =>
   !slug ||
   slug.length < 2 ||
-  !/\p{L}/u.test(slug) ||
+  /[^\x00-\x7f]/.test(slug) || // any non-English (Tamil etc.)
+  !/[a-z]/i.test(slug) ||
   /^rss-[a-z0-9]+$/i.test(slug) ||
   /^article-[a-z0-9]+$/i.test(slug) ||
   /^news-[a-z0-9]+$/i.test(slug) ||
@@ -188,6 +188,8 @@ const ArticleForm = () => {
     isBreaking: false,
     isLive: false,
     isMustWatch: false,
+    isPopular: false,
+    isImportant: false,
     mustReadArticles: [],
     audioReader: '',
     youtubeVideoLink: '',
@@ -282,6 +284,8 @@ const ArticleForm = () => {
           isBreaking: a.isBreaking || false,
           isLive: a.isLive || false,
           isMustWatch: a.isMustWatch || false,
+          isPopular: a.isPopular || false,
+          isImportant: a.isImportant || false,
           mustReadArticles: linked.map((m) => String(m._id || m)),
           audioReader: a.audioReader || '',
           youtubeVideoLink: a.youtubeVideoLink || '',
@@ -477,6 +481,13 @@ const ArticleForm = () => {
       // disabled <select> is not submitted — force AUTHOR byline from linked account
       author: lockedAuthorId || undefined,
       mustReadArticles: (form.mustReadArticles || []).map(String).filter(Boolean).slice(0, 10),
+      // Explicit booleans so homepage Important/Popular feeds always persist
+      isFeatured: Boolean(form.isFeatured),
+      isBreaking: Boolean(form.isBreaking),
+      isLive: Boolean(form.isLive),
+      isMustWatch: Boolean(form.isMustWatch),
+      isPopular: Boolean(form.isPopular),
+      isImportant: Boolean(form.isImportant),
     };
 
     // Empty date strings clear publishedAt in Mongo and hide the article on the site
@@ -752,6 +763,14 @@ const ArticleForm = () => {
                 <label className="flex items-center gap-2 text-sm text-slate-700">
                   <input type="checkbox" name="isMustWatch" checked={form.isMustWatch} onChange={handleChange} className="rounded border-slate-300 text-brand-600" />
                   Must Watch
+                </label>
+                <label className="flex items-center gap-2 text-sm text-slate-700">
+                  <input type="checkbox" name="isPopular" checked={form.isPopular} onChange={handleChange} className="rounded border-slate-300 text-brand-600" />
+                  Popular
+                </label>
+                <label className="flex items-center gap-2 text-sm text-slate-700">
+                  <input type="checkbox" name="isImportant" checked={form.isImportant} onChange={handleChange} className="rounded border-slate-300 text-brand-600" />
+                  Important
                 </label>
               </div>
             </div>

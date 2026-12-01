@@ -36,14 +36,18 @@ const Articles = () => {
     }
   }, [isAuthor, status]);
 
-  const fetchArticles = useCallback(() => {
+  const fetchArticles = useCallback(async () => {
     setLoading(true);
     const params = { limit: 100, ...(status ? { status } : {}) };
-    articleService
-      .getAll(params)
-      .then(({ data }) => setArticles(data.data || []))
-      .catch(() => toast.error('Failed to load articles'))
-      .finally(() => setLoading(false));
+    try {
+      const { data } = await articleService.getAll(params);
+      setArticles(Array.isArray(data?.data) ? data.data : []);
+    } catch {
+      setArticles([]);
+      toast.error('Failed to load articles');
+    } finally {
+      setLoading(false);
+    }
   }, [status]);
 
   useEffect(() => {

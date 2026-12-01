@@ -21,7 +21,7 @@ const PopularNews = ({ articles, title = 'பிரபலமான செய்�
   return (
   <div>
     <h3 className="text-lg font-bold text-news-dark border-b-2 border-brand-600 pb-2 mb-1">{title}</h3>
-    <p className="text-[11px] text-slate-500 mb-3">கடந்த 7 நாட்கள்</p>
+    <p className="text-[11px] text-slate-500 mb-3">Popular</p>
     <div className="space-y-3">
       {list.map((article, i) => (
         <div key={article._id} className="flex gap-3 items-start">

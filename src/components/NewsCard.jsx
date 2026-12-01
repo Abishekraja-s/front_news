@@ -43,6 +43,42 @@ const NewsCard = ({ article, variant = 'default', hideExcerpt = false, fullTitle
     );
   }
 
+  /** Left-column strip under Featured — compact Featured-like card */
+  if (variant === 'breaking') {
+    return (
+      <Link
+        to={href}
+        className="group block h-full overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200/70 shadow-[0_2px_10px_rgba(15,23,42,0.06)] hover:shadow-[0_8px_22px_rgba(15,23,42,0.1)] hover:ring-brand-300/70 transition-all duration-300"
+      >
+        <div className="aspect-[16/10] overflow-hidden bg-stone-100">
+          <NewsImage
+            src={article.featuredImage}
+            seed={article.slug}
+            alt={article.imageAlt || article.title}
+            className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.04]"
+            loading="lazy"
+            sizes="(max-width: 640px) 80vw, (max-width: 1024px) 40vw, 22vw"
+          />
+        </div>
+        <div className="p-3 sm:p-3.5">
+          {article.category && (
+            <span className="inline-flex items-center rounded-full bg-teal-600 px-2 py-0.5 text-[10px] font-semibold text-white font-tamil mb-1.5">
+              {article.category.nameTamil || article.category.name}
+            </span>
+          )}
+          <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 leading-snug line-clamp-2 font-tamil font-headline group-hover:text-teal-700 transition-colors">
+            {article.title}
+          </h3>
+          {article.excerpt ? (
+            <p className="mt-1.5 text-xs text-slate-500 leading-relaxed line-clamp-2 font-tamil">
+              {article.excerpt}
+            </p>
+          ) : null}
+        </div>
+      </Link>
+    );
+  }
+
   return (
     <Link to={href} className="card-news group block h-full">
       <div className="aspect-[16/10] sm:aspect-video overflow-hidden bg-stone-100">

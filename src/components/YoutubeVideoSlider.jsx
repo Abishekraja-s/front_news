@@ -552,7 +552,7 @@ const YoutubeVideoSlider = () => {
       <div className="hidden lg:grid grid-cols-2 gap-5 items-stretch">
         <div className="min-h-[420px]">
           <FeaturedVideoCard video={featured} onPlay={setActiveId} />
-        </div>
+              </div>
         <EqualHeightGrid
           className="grid grid-cols-2 gap-4 content-start items-stretch"
           deps={rest.map((v) => v._id || v.videoId).join('|')}
@@ -594,8 +594,8 @@ const YoutubeVideoSlider = () => {
                 </svg>
                 Fullscreen
               </button>
-              <button
-                type="button"
+            <button
+              type="button"
                 className="text-white/95 text-sm font-semibold px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20"
                 onClick={() => setActiveId(null)}
               >
@@ -612,20 +612,20 @@ const YoutubeVideoSlider = () => {
                 className="relative w-full max-w-5xl aspect-video bg-black rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/10"
                 onClick={(e) => e.stopPropagation()}
               >
-                <iframe
+            <iframe
                   key={activeId}
-                  title="YouTube player"
+              title="YouTube player"
                   src={`https://www.youtube.com/embed/${activeId}?autoplay=1&rel=0&playsinline=1&fs=1&controls=1&modestbranding=1`}
                   className="absolute inset-0 w-full h-full border-0"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-                  allowFullScreen
+              allowFullScreen
                   referrerPolicy="strict-origin-when-cross-origin"
-                />
-              </div>
-            </div>
+            />
+          </div>
+        </div>
           </div>,
           document.body
-        )}
+      )}
     </section>
   );
 };

@@ -224,7 +224,7 @@ const Article = () => {
                 {[...article.liveUpdates].reverse().map((update, i) => (
                   <div key={i} className="border-l-2 border-red-300 pl-4">
                     <time className="text-xs text-red-500 font-medium">{update.time}</time>
-                    <p className="text-gray-800 mt-1">{update.updateText}</p>
+                    <p className="text-slate-800 dark:text-slate-200 mt-1">{update.updateText}</p>
                   </div>
                 ))}
               </div>

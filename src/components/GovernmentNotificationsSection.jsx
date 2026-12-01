@@ -2,88 +2,37 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { governmentNotificationService } from '../services/articleService';
+
 const NAVY = '#0b1f4a';
 const ROYAL = '#1e3a8a';
 const ACCENT = '#E50914';
 
-const LEVEL_META = {
-  central: { label: 'Central', labelTa: 'மத்திய', tone: '#1e3a8a' },
-  tamil_nadu: { label: 'Tamil Nadu', labelTa: 'தமிழ்நாடு', tone: '#0f766e' },
-  department: { label: 'Department', labelTa: 'துறை', tone: '#475569' },
-  other: { label: 'Other', labelTa: 'மற்றவை', tone: '#64748b' },
-};
-
-/** Primary homepage scopes — wired to public list `level` / `category` params */
-const SCOPE_TABS = [
-  { key: 'all', label: 'All', labelTa: 'அனைத்தும்', icon: 'grid' },
-  { key: 'central', label: 'Central', labelTa: 'மத்திய', icon: 'book' },
-  { key: 'tamil_nadu', label: 'Tamil Nadu', labelTa: 'தமிழ்நாடு', icon: 'sprout' },
-  { key: 'jobs', label: 'Jobs', labelTa: 'வேலை', icon: 'users' },
-];
-
 const CATEGORY_META = {
-  all: { label: 'All Notifications', short: 'All', shortTa: 'அனைத்தும்', tone: '#E50914', icon: 'grid' },
-  announcement: { label: 'Announcements', short: 'Announcement', shortTa: 'அறிவிப்பு', tone: '#7c3aed', icon: 'megaphone' },
-  scheme: { label: 'Schemes', short: 'Scheme', shortTa: 'திட்டம்', tone: '#059669', icon: 'sprout' },
-  job: { label: 'Appointments', short: 'Jobs', shortTa: 'வேலை', tone: '#2563eb', icon: 'users' },
-  tender: { label: 'Tenders', short: 'Tender', shortTa: 'டெண்டர்', tone: '#d97706', icon: 'doc' },
-  order: { label: 'Orders', short: 'Order', shortTa: 'ஆணை', tone: '#0f766e', icon: 'gavel' },
-  circular: { label: 'Policies', short: 'Policy', shortTa: 'சுற்றறிக்கை', tone: '#1e3a8a', icon: 'book' },
-  welfare: { label: 'Welfare', short: 'Welfare', shortTa: 'நலன்', tone: '#db2777', icon: 'heart' },
-  public_notice: { label: 'Press Releases', short: 'Press', shortTa: 'செய்தி', tone: '#0284c7', icon: 'doc' },
-  alert: { label: 'Alerts', short: 'Alert', shortTa: 'எச்சரிக்கை', tone: '#dc2626', icon: 'bell' },
-  general: { label: 'General', short: 'General', shortTa: 'பொது', tone: '#475569', icon: 'grid' },
+  all: { label: 'All Notifications', short: 'All', tone: '#E50914', icon: 'grid' },
+  announcement: { label: 'Announcements', short: 'Announcement', tone: '#7c3aed', icon: 'megaphone' },
+  scheme: { label: 'Schemes', short: 'Scheme', tone: '#059669', icon: 'sprout' },
+  job: { label: 'Appointments', short: 'Appointment', tone: '#2563eb', icon: 'users' },
+  tender: { label: 'Tenders', short: 'Tender', tone: '#d97706', icon: 'doc' },
+  order: { label: 'Orders', short: 'Order', tone: '#0f766e', icon: 'gavel' },
+  circular: { label: 'Policies', short: 'Policy', tone: '#1e3a8a', icon: 'book' },
+  welfare: { label: 'Welfare', short: 'Welfare', tone: '#db2777', icon: 'heart' },
+  public_notice: { label: 'Press Releases', short: 'Press', tone: '#0284c7', icon: 'doc' },
+  alert: { label: 'Alerts', short: 'Alert', tone: '#dc2626', icon: 'bell' },
+  general: { label: 'General', short: 'General', tone: '#475569', icon: 'grid' },
 };
 
-/** Category chips (Jobs lives only in SCOPE_TABS to avoid duplicate / click conflicts) */
-const CATEGORY_CHIPS = [
+const NAV_ORDER = [
   'all',
   'announcement',
-  'scheme',
-  'order',
-  'circular',
-  'welfare',
   'public_notice',
+  'job',
+  'scheme',
+  'circular',
+  'order',
+  'welfare',
   'alert',
   'tender',
 ];
-
-function levelMeta(level) {
-  return LEVEL_META[level] || LEVEL_META.other;
-}
-
-function isGovLevel(level) {
-  return level === 'central' || level === 'tamil_nadu';
-}
-
-/** Official government hosts only — hide private news-site listings */
-function isOfficialGovUrl(url = '') {
-  try {
-    const host = new URL(String(url || '').trim()).hostname.toLowerCase().replace(/^www\./, '');
-    if (!host) return false;
-    if (host.includes('news.google.com')) return false;
-    return host.endsWith('.gov.in') || host.endsWith('.nic.in');
-  } catch {
-    return false;
-  }
-}
-
-function isOfficialGovItem(item) {
-  return isOfficialGovUrl(item?.officialUrl) || isOfficialGovUrl(item?.sourceUrl);
-}
-
-function buildListParams(scope, category) {
-  const params = { page: 1, limit: 12, lite: '1' };
-  if (scope === 'central' || scope === 'tamil_nadu') {
-    params.level = scope;
-  }
-  if (scope === 'jobs') {
-    params.category = 'job';
-  } else if (category && category !== 'all') {
-    params.category = category;
-  }
-  return params;
-}
 
 function catMeta(key) {
   return CATEGORY_META[key] || CATEGORY_META.general;
@@ -185,25 +134,6 @@ const EmblemMark = () => (
   </svg>
 );
 
-const LevelBadge = ({ level, light = false }) => {
-  const meta = levelMeta(level || 'central');
-  if (light) {
-    return (
-      <span className="inline-flex w-fit items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide bg-white/20 text-white border border-white/25">
-        {meta.label}
-      </span>
-    );
-  }
-  return (
-    <span
-      className="inline-flex w-fit items-center rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white"
-      style={{ backgroundColor: meta.tone }}
-    >
-      {meta.label}
-    </span>
-  );
-};
-
 const FeaturedHero = ({ items }) => {
   const [index, setIndex] = useState(0);
   const slides = Array.isArray(items) ? items.filter(Boolean).slice(0, 4) : [];
@@ -221,15 +151,6 @@ const FeaturedHero = ({ items }) => {
 
   const safeIndex = slides.length ? index % slides.length : 0;
   const item = slides[safeIndex];
-  const goPrev = () => {
-    if (!slides.length) return;
-    setIndex((i) => (i - 1 + slides.length) % slides.length);
-  };
-  const goNext = () => {
-    if (!slides.length) return;
-    setIndex((i) => (i + 1) % slides.length);
-  };
-
   if (!item) {
     return (
       <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 min-h-[220px] flex items-center justify-center text-sm text-slate-500">
@@ -259,67 +180,33 @@ const FeaturedHero = ({ items }) => {
       </div>
 
       {slides.length > 1 && (
-        <>
-          <div className="absolute top-3 right-3 z-[2] flex gap-1.5">
-            {slides.map((_, i) => (
-              <button
-                key={i}
-                type="button"
-                aria-label={`Slide ${i + 1}`}
-                onClick={() => setIndex(i)}
-                className={`h-1.5 rounded-full transition-all ${i === safeIndex ? 'w-5 bg-white' : 'w-1.5 bg-white/40'}`}
-              />
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={goPrev}
-            aria-label="Previous notification"
-            className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 z-[3]
-              inline-flex h-9 w-11 sm:h-10 sm:w-12 items-center justify-center rounded-full
-              bg-white text-slate-800 border border-white
-              shadow-[0_6px_18px_rgba(0,0,0,0.28)]
-              hover:bg-red-600 hover:text-white hover:border-red-600 active:scale-95 transition"
-          >
-            <svg className="w-[1.15rem] h-[1.15rem]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M11 19l-7-7 7-7M18 19l-7-7 7-7" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            onClick={goNext}
-            aria-label="Next notification"
-            className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 z-[3]
-              inline-flex h-9 w-11 sm:h-10 sm:w-12 items-center justify-center rounded-full
-              bg-white text-slate-800 border border-white
-              shadow-[0_6px_18px_rgba(0,0,0,0.28)]
-              hover:bg-red-600 hover:text-white hover:border-red-600 active:scale-95 transition"
-          >
-            <svg className="w-[1.15rem] h-[1.15rem]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M13 5l7 7-7 7M6 5l7 7-7 7" />
-            </svg>
-          </button>
-        </>
+        <div className="absolute top-3 right-3 z-[2] flex gap-1.5">
+          {slides.map((_, i) => (
+            <button
+              key={i}
+              type="button"
+              aria-label={`Slide ${i + 1}`}
+              onClick={() => setIndex(i)}
+              className={`h-1.5 rounded-full transition-all ${i === index ? 'w-5 bg-white' : 'w-1.5 bg-white/40'}`}
+            />
+          ))}
+        </div>
       )}
 
       <div className="relative z-[1] flex flex-col justify-end h-full min-h-[300px] lg:min-h-[420px] p-5 sm:p-6">
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            className="inline-flex w-fit items-center gap-1.5 rounded-lg px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm"
-            style={{ backgroundColor: ACCENT }}
-          >
-            <CatIcon name={meta.icon} className="w-3.5 h-3.5" />
-            {meta.short}
-          </span>
-          <LevelBadge level={item.level || 'central'} light />
-    </div>
+        <span
+          className="inline-flex w-fit items-center gap-1.5 rounded-lg px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm"
+          style={{ backgroundColor: ACCENT }}
+        >
+          <CatIcon name={meta.icon} className="w-3.5 h-3.5" />
+          {meta.short}
+        </span>
         <h3
           className="mt-3 text-xl sm:text-2xl font-bold text-white font-tamil line-clamp-3"
           style={{ lineHeight: 1.4 }}
         >
           {itemTitle(item)}
-    </h3>
+        </h3>
         {itemSummary(item) ? (
           <p className="mt-2 text-sm text-white/80 line-clamp-2 leading-relaxed">{itemSummary(item)}</p>
         ) : null}
@@ -338,22 +225,16 @@ const FeaturedHero = ({ items }) => {
             </svg>
             {item.sourceName || item.department || 'Official'}
           </span>
-    </div>
+        </div>
         {item.officialUrl ? (
-      <a
-        href={item.officialUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-            className="mt-5 inline-flex w-fit items-center gap-2 rounded-full px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-lg hover:brightness-110 transition"
+          <a
+            href={item.officialUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-5 inline-flex w-fit items-center gap-1.5 rounded-full px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-lg hover:brightness-110 transition"
             style={{ backgroundColor: ACCENT }}
           >
-            View official source
-            <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
-            </svg>
-            <svg className="w-4 h-4 shrink-0 -ml-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
-            </svg>
+            View official source →
           </a>
         ) : null}
       </div>
@@ -373,15 +254,12 @@ const SideCard = ({ item }) => {
         <CatIcon name={meta.icon} className="w-7 h-7 opacity-95 group-hover:scale-110 transition-transform duration-500" />
       </div>
       <div className="min-w-0 flex-1 flex flex-col justify-center">
-        <div className="flex flex-wrap items-center gap-1 mb-1">
-          <span
-            className="inline-flex w-fit items-center rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white"
-            style={{ backgroundColor: meta.tone }}
-          >
-            {meta.short}
-          </span>
-          <LevelBadge level={item.level || 'central'} />
-        </div>
+        <span
+          className="inline-flex w-fit items-center rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white mb-1"
+          style={{ backgroundColor: meta.tone }}
+        >
+          {meta.short}
+        </span>
         <h4
           className="text-sm font-bold text-slate-900 font-tamil line-clamp-2 group-hover:text-[#1e3a8a] transition-colors"
           style={{ lineHeight: 1.45 }}
@@ -412,7 +290,7 @@ const SideCard = ({ item }) => {
           </svg>
         </a>
       ) : null}
-  </article>
+    </article>
   );
 };
 
@@ -433,81 +311,50 @@ const StatPill = ({ label, count, color, icon }) => (
 
 /**
  * Homepage block: category feeds + premium Government Notifications UI.
- * Scopes: All | Central | Tamil Nadu | Jobs → `/public/list` level + category.
  */
 const GovernmentNotificationsSection = () => {
   const [payload, setPayload] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [scope, setScope] = useState('all');
   const [activeCat, setActiveCat] = useState('all');
-  const [sectionVisible, setSectionVisible] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoading(true);
       try {
-        const params = buildListParams(scope, activeCat);
-        const listRes = await governmentNotificationService.getPublicList(params);
+        const { data } = await governmentNotificationService.getPublic({ limit: 12 });
         if (cancelled) return;
 
-        let listItems = (listRes.data?.data || []).filter(isOfficialGovItem);
-        // Default All: prefer Central + Tamil Nadu only
-        if (scope === 'all') {
-          const govOnly = listItems.filter((i) => isGovLevel(i.level || 'central'));
-          if (govOnly.length) listItems = govOnly;
-        }
+        const latest = data?.data?.latest || [];
+        const alerts = data?.data?.alerts || [];
+        const hasItems = latest.length + alerts.length > 0;
 
-        const titles = {
-          latest: listRes.data?.titles?.latest || 'Government Notifications',
-          latestTa: listRes.data?.titles?.latestTa || 'அரசு அறிவிப்புகள்',
-        };
-
-        // Fallback: hub/public when list empty on All
-        if (!listItems.length && scope === 'all' && activeCat === 'all') {
+        if ((!data?.enabled || !hasItems) && data?.enabled !== false) {
           try {
-            const { data } = await governmentNotificationService.getPublic({ limit: 12 });
-            if (cancelled) return;
-            const latest = data?.data?.latest || [];
-            const alerts = data?.data?.alerts || [];
-            const merged = [...latest, ...alerts]
-              .filter(isOfficialGovItem)
-              .filter((i) => isGovLevel(i.level || 'central'));
-            if (merged.length || data?.enabled) {
+            const listRes = await governmentNotificationService.getPublicList({ page: 1, limit: 12 });
+            const listItems = listRes.data?.data || [];
+            if (listItems.length) {
               setPayload({
                 success: true,
-                enabled: data?.enabled !== false,
+                enabled: true,
                 data: {
-                  latest: merged,
+                  latest: listItems,
                   alerts: [],
                   titles: {
-                    latest: data?.data?.titles?.latest || titles.latest,
-                    latestTa: data?.data?.titles?.latestTa || titles.latestTa,
+                    latest: listRes.data?.title || data?.data?.titles?.latest || 'Government Notifications',
+                    latestTa: listRes.data?.titleTa || data?.data?.titles?.latestTa || 'அரசு அறிவிப்புகள்',
                   },
                   widgets: { latest: true, alerts: false },
                 },
               });
-              if (merged.length) setSectionVisible(true);
               return;
             }
           } catch {
-            /* keep list path */
+            /* keep primary payload */
           }
         }
 
-        setPayload({
-          success: true,
-          enabled: listRes.data?.enabled !== false,
-          data: {
-            latest: listItems,
-            alerts: [],
-            titles,
-            widgets: { latest: true, alerts: false },
-          },
-        });
-        if (scope === 'all' && activeCat === 'all' && listItems.length) {
-          setSectionVisible(true);
-        }
+        setPayload(data);
       } catch {
         if (!cancelled) setPayload(null);
       } finally {
@@ -517,33 +364,41 @@ const GovernmentNotificationsSection = () => {
     return () => {
       cancelled = true;
     };
-  }, [scope, activeCat]);
+  }, []);
 
   const enabled = payload?.enabled !== false;
-  const { latest = [], titles = {} } = payload?.data || {};
+  const { latest = [], alerts = [], titles = {}, widgets = {} } = payload?.data || {};
 
   const pool = useMemo(() => {
     const map = new Map();
-    latest.forEach((item, idx) => {
+    const bundles = [];
+    if (widgets.latest !== false) bundles.push(...latest);
+    if (widgets.alerts !== false) bundles.push(...alerts);
+    if (!bundles.length) bundles.push(...latest, ...alerts);
+
+    bundles.forEach((item, idx) => {
       if (!item) return;
       const key = String(item._id || item.officialUrl || item.title || idx);
       map.set(key, item);
     });
     return Array.from(map.values());
-  }, [latest]);
+  }, [latest, alerts, widgets.latest, widgets.alerts]);
 
-  const filtered = pool;
+  const availableNav = useMemo(() => {
+    const present = new Set(pool.map((i) => i.category || 'general'));
+    return NAV_ORDER.filter((key) => key === 'all' || present.has(key));
+  }, [pool]);
 
-  const selectScope = (key) => {
-    setScope(key);
-    setActiveCat('all');
-  };
+  const filtered = useMemo(() => {
+    if (activeCat === 'all') return pool;
+    return pool.filter((i) => (i.category || 'general') === activeCat);
+  }, [pool, activeCat]);
 
-  const selectCategory = (key) => {
-    // Leaving Jobs scope when picking a content category
-    if (scope === 'jobs') setScope('all');
-    setActiveCat(key);
-  };
+  useEffect(() => {
+    if (activeCat !== 'all' && !availableNav.includes(activeCat)) {
+      setActiveCat('all');
+    }
+  }, [availableNav, activeCat]);
 
   const stats = useMemo(() => {
     const counts = {};
@@ -551,66 +406,46 @@ const GovernmentNotificationsSection = () => {
       const k = i.category || 'general';
       counts[k] = (counts[k] || 0) + 1;
     });
-    const levelCounts = { central: 0, tamil_nadu: 0 };
-    pool.forEach((i) => {
-      const lv = i.level || 'central';
-      if (lv === 'central' || lv === 'tamil_nadu') levelCounts[lv] += 1;
-    });
-    return {
-      categories: [
-        { key: 'announcement', color: '#E50914' },
-        { key: 'public_notice', color: '#2563eb' },
-        { key: 'job', color: '#1e3a8a' },
-        { key: 'scheme', color: '#059669' },
-        { key: 'circular', color: '#0b1f4a' },
-      ].map((row) => ({
-        ...row,
-        label: catMeta(row.key).label,
-        icon: catMeta(row.key).icon,
-        count: counts[row.key] || 0,
-      })),
-      levels: levelCounts,
-    };
+    return [
+      { key: 'announcement', color: '#E50914' },
+      { key: 'public_notice', color: '#2563eb' },
+      { key: 'job', color: '#1e3a8a' },
+      { key: 'scheme', color: '#059669' },
+      { key: 'circular', color: '#0b1f4a' },
+    ].map((row) => ({
+      ...row,
+      label: catMeta(row.key).label,
+      icon: catMeta(row.key).icon,
+      count: counts[row.key] || 0,
+    }));
   }, [pool]);
 
-  const showBlock = sectionVisible && enabled;
-  const featuredItems = filtered;
+  const showBlock = !loading && enabled && pool.length > 0;
+  const featuredItems = filtered.length ? filtered : pool;
   const sideItems = featuredItems.slice(1, 5);
-
-  const emptyMessage = (() => {
-    if (scope === 'jobs') return 'No job / appointment notifications right now.';
-    if (activeCat !== 'all') {
-      return `No ${catMeta(activeCat).label.toLowerCase()} in this view. Try All or another category.`;
-    }
-    if (scope === 'tamil_nadu') {
-      return 'No Tamil Nadu notifications yet. Central updates still appear under All / Central.';
-    }
-    if (scope === 'central') return 'No Central government notifications in this view.';
-    return 'No notifications in this filter.';
-  })();
 
   const jsonLd =
     showBlock
       ? {
-    '@context': 'https://schema.org',
-    '@type': 'ItemList',
-    name: titles.latest || 'Government Notifications',
+          '@context': 'https://schema.org',
+          '@type': 'ItemList',
+          name: titles.latest || 'Government Notifications',
           itemListElement: pool.slice(0, 8).map((item, i) => ({
-      '@type': 'ListItem',
-      position: i + 1,
-      name: item.title,
-      url: item.officialUrl || undefined,
-      datePublished: item.publishedAt,
-    })),
+            '@type': 'ListItem',
+            position: i + 1,
+            name: item.title,
+            url: item.officialUrl || undefined,
+            datePublished: item.publishedAt,
+          })),
         }
       : null;
 
   return (
     <section className="mb-10 min-w-0">
       {jsonLd && (
-      <Helmet>
-        <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>
-      </Helmet>
+        <Helmet>
+          <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>
+        </Helmet>
       )}
 
       {showBlock && (
@@ -646,10 +481,9 @@ const GovernmentNotificationsSection = () => {
                 <div className="min-w-0">
                   <h2 className="text-xl sm:text-2xl md:text-[1.7rem] font-bold text-white font-tamil leading-tight">
                     {titles.latestTa || 'அரசு அறிவிப்புகள்'}
-            </h2>
+                  </h2>
                   <p className="text-sm text-blue-100/90 mt-0.5">
-                    {titles.latest || 'Latest Government Notifications'}
-                    <span className="text-blue-100/70"> · Central & Tamil Nadu</span>
+                    {titles.latest || 'Government Notifications'}
                   </p>
                 </div>
               </div>
@@ -668,92 +502,49 @@ const GovernmentNotificationsSection = () => {
             </div>
           </div>
 
-          <div className="px-4 sm:px-6 py-5 space-y-3">
-            {/* Level scopes: 2×2 on mobile, 4 columns on sm+ — equal hit targets, no horizontal squeeze */}
+          <div className="px-4 sm:px-6 py-5 space-y-5">
             <div
-              role="tablist"
-              aria-label="Government level"
-              className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-2xl bg-white border border-slate-200/80 p-1.5 shadow-sm"
+              className="overflow-x-auto scrollbar-hide -mx-1 px-1 touch-pan-x"
+              style={{ WebkitOverflowScrolling: 'touch' }}
             >
-              {SCOPE_TABS.map((tab) => {
-                const active = scope === tab.key;
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    aria-label={`${tab.label} / ${tab.labelTa}`}
-                    onClick={() => selectScope(tab.key)}
-                    className={`relative z-[1] min-h-[44px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs sm:text-sm font-semibold transition-colors ${
-                      active
-                        ? 'text-white shadow-md'
-                        : 'text-slate-700 hover:bg-slate-50 active:bg-slate-100'
-                    }`}
-                    style={active ? { backgroundColor: ACCENT } : undefined}
-                  >
-                    <CatIcon name={tab.icon} className="w-4 h-4 shrink-0 pointer-events-none" />
-                    <span className="leading-snug text-center pointer-events-none">
-                      <span className="font-tamil sm:hidden">{tab.labelTa}</span>
-                      <span className="hidden sm:inline">{tab.label}</span>
-                    </span>
-                  </button>
-                );
-              })}
+              <div className="inline-flex min-w-full items-center gap-1.5 rounded-2xl bg-white border border-slate-200/80 p-1.5 shadow-sm">
+                {(availableNav.length ? availableNav : ['all']).map((key) => {
+                  const meta = catMeta(key);
+                  const active = activeCat === key;
+                  const count =
+                    key === 'all'
+                      ? pool.length
+                      : pool.filter((i) => (i.category || 'general') === key).length;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setActiveCat(key)}
+                      className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold transition-all duration-300 ${
+                        active
+                          ? 'text-white shadow-md'
+                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      }`}
+                      style={active ? { backgroundColor: ACCENT } : undefined}
+                    >
+                      <CatIcon name={meta.icon} className="w-3.5 h-3.5" />
+                      {meta.label}
+                      <span
+                        className={`text-[10px] tabular-nums ${
+                          active ? 'text-white/80' : 'text-slate-400'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* Categories: wrap on all screens so every option stays visible & tappable */}
-            <div
-              role="tablist"
-              aria-label="Notification category"
-              className="flex flex-wrap gap-1.5"
-            >
-              {CATEGORY_CHIPS.map((key) => {
-                const meta = catMeta(key);
-                const active = scope !== 'jobs' && activeCat === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    aria-label={meta.label}
-                    onClick={() => selectCategory(key)}
-                    className={`relative z-[1] min-h-[40px] inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold border transition-colors ${
-                      active
-                        ? 'text-white border-transparent shadow-sm'
-                        : 'text-slate-700 border-slate-200 bg-white hover:border-slate-300 active:bg-slate-50'
-                    }`}
-                    style={active ? { backgroundColor: meta.tone } : undefined}
-                  >
-                    <CatIcon name={meta.icon} className="w-3.5 h-3.5 shrink-0 pointer-events-none" />
-                    <span className="leading-snug pointer-events-none">
-                      <span className="font-tamil sm:hidden">{meta.shortTa || meta.short}</span>
-                      <span className="hidden sm:inline">{meta.short}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {scope === 'jobs' && (
-              <p className="text-[11px] text-slate-500 px-0.5">
-                Showing jobs / appointments · pick a category above to browse other types
-              </p>
-            )}
-
-            {loading ? (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="rounded-2xl bg-slate-100 animate-pulse min-h-[280px]" />
-                <div className="flex flex-col gap-3">
-                  {[1, 2, 3].map((i) => (
-                    <div key={i} className="h-20 rounded-2xl bg-slate-100 animate-pulse" />
-            ))}
-          </div>
-        </div>
-            ) : filtered.length === 0 ? (
-              <p className="text-sm text-slate-500 py-10 text-center rounded-2xl border border-dashed border-slate-200 bg-white px-4">
-                {emptyMessage}
+            {filtered.length === 0 ? (
+              <p className="text-sm text-slate-500 py-10 text-center rounded-2xl border border-dashed border-slate-200 bg-white">
+                No notifications in this category.
               </p>
             ) : (
               <>
@@ -785,44 +576,23 @@ const GovernmentNotificationsSection = () => {
             <div className="rounded-2xl border border-slate-200/80 bg-white/80 backdrop-blur p-3 sm:p-4 shadow-sm">
               <div className="flex flex-col xl:flex-row xl:items-center gap-3 xl:gap-4">
                 <div className="flex gap-2.5 overflow-x-auto scrollbar-hide pb-1 xl:pb-0 flex-1 min-w-0">
-                  <StatPill
-                    label="Central"
-                    count={stats.levels.central}
-                    color="#1e3a8a"
-                    icon="book"
-                  />
-                  <StatPill
-                    label="Tamil Nadu"
-                    count={stats.levels.tamil_nadu}
-                    color="#0f766e"
-                    icon="sprout"
-                  />
-                  {stats.categories
-                    .filter((s) => s.count > 0)
-                    .slice(0, 3)
-                    .map((s) => (
-                      <StatPill
-                        key={s.key}
-                        label={s.label}
-                        count={s.count}
-                        color={s.color}
-                        icon={s.icon}
-                      />
-                    ))}
+                  {stats.map((s) => (
+                    <StatPill
+                      key={s.key}
+                      label={s.label}
+                      count={s.count}
+                      color={s.color}
+                      icon={s.icon}
+                    />
+                  ))}
                 </div>
-            <Link
-              to="/government-notifications"
+                <Link
+                  to="/government-notifications"
                   className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-full px-5 py-3 text-sm font-bold text-white shadow-lg hover:brightness-110 transition"
                   style={{ backgroundColor: ACCENT }}
                 >
-                  View All Notifications
-                  <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
-                  </svg>
-                  <svg className="w-4 h-4 shrink-0 -ml-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
-                  </svg>
-            </Link>
+                  View All Notifications →
+                </Link>
               </div>
             </div>
           </div>

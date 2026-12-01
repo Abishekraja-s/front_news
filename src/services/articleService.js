@@ -9,10 +9,10 @@ export const articleService = {
   },
   getFeatured: () => api.get('/articles/featured'),
   getMustWatch: (limit = 8) => api.get(`/articles/must-watch?limit=${limit}`),
-  getBreaking: (limit = 10) => api.get(`/articles/breaking?limit=${limit}`),
-  /** Popular within recent window only (default last 7 days) */
-  getPopular: (limit = 5, days = 7) =>
-    api.get(`/articles/popular?limit=${limit}&days=${days}`),
+  getBreaking: (limit = 50) => api.get(`/articles/breaking?limit=${limit}`),
+  getImportant: (limit = 10) => api.get(`/articles/important?limit=${limit}`),
+  /** Popular checkbox picks (default limit 5) */
+  getPopular: (limit = 5) => api.get(`/articles/popular?limit=${limit}`),
   getByCategory: (slug, page = 1, limit = 10) =>
     api.get(`/articles/category/${slug}?page=${page}&limit=${limit}`),
   getByDistrict: (district, page = 1, limit = 10) =>
@@ -21,7 +21,7 @@ export const articleService = {
   getRelated: (slug) => api.get(`/articles/${slug}/related`),
   search: (q, page = 1, limit = 10) =>
     api.get(`/articles/search?q=${encodeURIComponent(q)}&page=${page}&limit=${limit}`),
-  getAll: (params = {}) => api.get('/articles', { params }),
+  getAll: (params = {}, config = {}) => api.get('/articles', { params, ...config }),
   getById: (id) => api.get(`/articles/${id}`),
   create: (data) => api.post('/articles', data),
   update: (id, data) => api.put(`/articles/${id}`, data),

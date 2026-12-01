@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
- * Horizontal carousel helpers: arrow state, wheel→x scroll, drag, optional autoplay.
+ * Horizontal carousel helpers: arrow state, page pills, wheel→x scroll, drag, optional autoplay.
  */
 export function useHorizontalScroll({
   deps = [],
@@ -13,17 +13,41 @@ export function useHorizontalScroll({
   const hoverRef = useRef(false);
   const [canLeft, setCanLeft] = useState(false);
   const [canRight, setCanRight] = useState(false);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [pageCount, setPageCount] = useState(0);
 
   const updateArrows = useCallback(() => {
     const el = ref.current;
     if (!el) {
       setCanLeft(false);
       setCanRight(false);
+      setPageIndex(0);
+      setPageCount(0);
       return;
     }
     const max = el.scrollWidth - el.clientWidth;
     setCanLeft(el.scrollLeft > 2);
     setCanRight(max > 2 && el.scrollLeft < max - 2);
+
+    const items = el.querySelectorAll('[data-hscroll-item]');
+    const count = items.length;
+    setPageCount(count);
+    if (count === 0) {
+      setPageIndex(0);
+      return;
+    }
+    const scrollMid = el.scrollLeft + el.clientWidth / 2;
+    let best = 0;
+    let bestDist = Infinity;
+    items.forEach((item, i) => {
+      const center = item.offsetLeft + item.offsetWidth / 2;
+      const dist = Math.abs(center - scrollMid);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    });
+    setPageIndex(best);
   }, []);
 
   const scrollByDir = useCallback((dir) => {
@@ -34,6 +58,16 @@ export function useHorizontalScroll({
       ? card.getBoundingClientRect().width + 12
       : Math.max(200, Math.floor(el.clientWidth * 0.85));
     el.scrollBy({ left: dir * amount, behavior: 'smooth' });
+  }, []);
+
+  const scrollToIndex = useCallback((index) => {
+    const el = ref.current;
+    if (!el) return;
+    const items = el.querySelectorAll('[data-hscroll-item]');
+    const item = items[index];
+    if (!item) return;
+    const left = Math.max(0, item.offsetLeft - 8);
+    el.scrollTo({ left, behavior: 'smooth' });
   }, []);
 
   useEffect(() => {
@@ -153,9 +187,10 @@ export function useHorizontalScroll({
       }
     }, autoplayMs);
     return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoplayMs, scrollByDir, ...deps]);
 
-  return { ref, canLeft, canRight, scrollByDir, updateArrows };
+  return { ref, canLeft, canRight, pageIndex, pageCount, scrollByDir, scrollToIndex, updateArrows };
 }
 
 export default useHorizontalScroll;

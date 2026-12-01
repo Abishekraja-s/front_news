@@ -15,7 +15,7 @@ export const NEXT_TEN_CATEGORIES = SITE_CATEGORIES.slice(10);
 
 /**
  * Top category pills (red active) + horizontal scrolling article cards.
- * Cards: next/prev click, drag, auto-scroll (page up/down scroll stays free).
+ * Cards: next/prev click, mouse wheel, drag, auto-scroll.
  */
 const CategoryScrollSection = ({ className = '', categories = FIRST_TEN_CATEGORIES }) => {
   const [activeSlug, setActiveSlug] = useState(categories[0]?.slug || 'district');
@@ -114,8 +114,7 @@ const CategoryScrollSection = ({ className = '', categories = FIRST_TEN_CATEGORI
 
           <div
             ref={catRef}
-            className="flex-1 min-w-0 flex gap-2 overflow-x-auto overscroll-x-contain scrollbar-hide py-0.5"
-            style={{ touchAction: 'pan-x pan-y' }}
+            className="flex-1 min-w-0 flex gap-2 overflow-x-auto overscroll-x-contain scrollbar-hide py-0.5 touch-pan-x"
             role="tablist"
             aria-label="News categories"
           >
@@ -182,7 +181,7 @@ const CategoryScrollSection = ({ className = '', categories = FIRST_TEN_CATEGORI
 
         <div
           ref={articleScroll.ref}
-          className="flex items-start gap-3 overflow-x-auto overscroll-x-contain pb-2 snap-x snap-mandatory scrollbar-hide w-full min-w-0 select-none sm:px-6"
+          className="flex items-start gap-3 overflow-x-auto overscroll-x-contain pb-2 snap-x snap-mandatory scrollbar-hide touch-pan-x w-full min-w-0 select-none sm:px-6"
           style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x pan-y' }}
         >
           {loading &&
