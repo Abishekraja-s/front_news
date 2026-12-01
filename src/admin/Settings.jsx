@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { settingService } from '../services/articleService';
-import { getBrandAssetUrl, getMediaUrl, isBrandVideo } from '../utils/images';
+import { getBrandAssetUrl, getMediaUrl, isBrandVideo, isLegacyBrandUploadUrl } from '../utils/images';
 import { patchCachedBrandAsset } from '../utils/brandSettingsCache';
 import toast from 'react-hot-toast';
 import AdminPageHeader from './AdminPageHeader';
@@ -17,6 +17,7 @@ const BrandUploadField = ({ fieldKey, label, hint, asset, onUploaded, uploadingK
   const inputRef = useRef(null);
   const previewUrl = getBrandAssetUrl(asset);
   const isUploading = uploadingKey === fieldKey;
+  const isLegacy = isLegacyBrandUploadUrl(asset);
 
   const handleFile = async (e) => {
     const file = e.target.files?.[0];
@@ -76,6 +77,11 @@ const BrandUploadField = ({ fieldKey, label, hint, asset, onUploaded, uploadingK
           {hint && (
             <p className="text-xs text-slate-500 dark:text-slate-400">{hint}</p>
           )}
+          {isLegacy && (
+            <p className="text-xs font-medium text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg px-2.5 py-1.5">
+              This logo still uses old /uploads storage. It will break on Netlify/Render — click Replace and upload again so it saves to the database (GridFS).
+            </p>
+          )}
           <input
             ref={inputRef}
             type="file"
@@ -88,9 +94,11 @@ const BrandUploadField = ({ fieldKey, label, hint, asset, onUploaded, uploadingK
             type="button"
             onClick={() => inputRef.current?.click()}
             disabled={isUploading}
-            className="btn-secondary text-sm py-2 px-4 disabled:opacity-50"
+            className={`text-sm py-2 px-4 disabled:opacity-50 ${
+              isLegacy ? 'btn-primary' : 'btn-secondary'
+            }`}
           >
-            {isUploading ? 'Uploading…' : previewUrl ? 'Replace Image' : 'Upload Image'}
+            {isUploading ? 'Uploading…' : isLegacy ? 'Re-upload for production' : previewUrl ? 'Replace Image' : 'Upload Image'}
           </button>
         </div>
       </div>
@@ -286,10 +294,17 @@ const Settings = () => {
           <h2 className="font-semibold text-slate-900 dark:text-slate-100 mb-2 pb-2 border-b border-slate-100 dark:border-slate-700">
             Branding
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-            Logos are stored in the database (not the server disk), so they stay after Netlify / Render deploys.
-            Re-upload each logo once after this update if an old file went missing.
-          </p>
+          <div className="mb-4 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/30 px-3 py-2.5 space-y-1">
+            <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+              Netlify / Render logo fix
+            </p>
+            <p className="text-xs text-amber-800/90 dark:text-amber-300/90 leading-relaxed">
+              Logos must be stored in MongoDB (GridFS), not server disk. If a field shows an amber warning or
+              the live site has no logo, open this page on <strong>production admin</strong> and
+              <strong> re-upload</strong> Header, Footer, and Favicon once. New uploads use{' '}
+              <code className="text-[10px]">/api/brand-assets/…</code> and survive deploys.
+            </p>
+          </div>
           <div className="space-y-4">
             {BRAND_FIELDS.map(({ key, label, hint }) => (
               <BrandUploadField

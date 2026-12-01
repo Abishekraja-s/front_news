@@ -62,11 +62,27 @@ export const getMediaUrl = (url) => {
   return API_BASE ? `${API_BASE}${encoded}` : encoded;
 };
 
-/** Brand asset from settings — supports { url, version } with cache busting */
+/** Prefer durable GridFS URL when gridFsId is present (survives Render disk wipes). */
+const resolveBrandPath = (asset) => {
+  if (!asset) return '';
+  if (typeof asset === 'string') return asset.trim();
+  if (asset.gridFsId) return `/api/brand-assets/${asset.gridFsId}`;
+  return String(asset.url || '').trim();
+};
+
+/** True when logo still points at ephemeral /uploads (will break on Render). */
+export const isLegacyBrandUploadUrl = (asset) => {
+  if (!asset) return false;
+  if (typeof asset === 'object' && asset.gridFsId) return false;
+  const url = typeof asset === 'string' ? asset : asset.url;
+  return Boolean(url && String(url).includes('/uploads/'));
+};
+
+/** Brand asset from settings — supports { url, version, gridFsId } with cache busting */
 export const getBrandAssetUrl = (asset) => {
   if (!asset) return '';
-  const url = typeof asset === 'string' ? asset : asset.url;
-  if (!url?.trim()) return '';
+  const url = resolveBrandPath(asset);
+  if (!url) return '';
   const base = getMediaUrl(url);
   const version = typeof asset === 'object' ? asset.version : null;
   if (!version) return base;
@@ -75,6 +91,14 @@ export const getBrandAssetUrl = (asset) => {
 };
 
 export const getBrandPosterUrl = (asset) => {
+  if (!asset) return '';
+  if (typeof asset === 'object' && asset.posterGridFsId) {
+    return getBrandAssetUrl({
+      url: `/api/brand-assets/${asset.posterGridFsId}`,
+      gridFsId: asset.posterGridFsId,
+      version: asset.version,
+    });
+  }
   if (!asset?.posterUrl) return '';
   return getBrandAssetUrl({ url: asset.posterUrl, version: asset.version });
 };
