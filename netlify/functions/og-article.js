@@ -9,7 +9,7 @@ const API = (process.env.VITE_API_URL || 'https://news-backend-pxp9-a6j6.onrende
   /\/$/,
   ''
 );
-const SITE = (process.env.VITE_SITE_URL || 'https://thegreatindianews.netlify.app').replace(
+const SITE = (process.env.VITE_SITE_URL || 'https://www.thegreatindianews.com').replace(
   /\/$/,
   ''
 );

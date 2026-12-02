@@ -10,13 +10,81 @@ import {
   mediaService,
 } from '../services/articleService';
 import { getMediaUrl } from '../utils/images';
+import { getPublicSiteUrl, isOwnSiteUrl } from '../utils/seo';
+import { getArticleAbsoluteUrl } from '../utils/articlePaths';
+import { buildRssAeoFields } from '../utils/rssAeoFields';
 import { getYoutubeEmbedUrl } from '../utils/youtube';
 import { ARTICLE_SOCIAL_DEFS } from '../utils/socialLinks';
 import ImageUploadField from '../components/ImageUploadField';
 import ArticleSocialLinks from '../components/ArticleSocialLinks';
 import GeminiGeneratePanel from './GeminiGeneratePanel';
 import { useAuth } from '../context/AuthContext';
-import { slugify as translitSlugify } from 'transliteration';
+
+const KEYWORD_STOP = new Set([
+  'the', 'a', 'an', 'and', 'or', 'of', 'in', 'to', 'for', 'on', 'is', 'with', 'from', 'at', 'by', 'as',
+  'this', 'that', 'are', 'was', 'were', 'be', 'been', 'will', 'its', 'new', 'after', 'over', 'into',
+  'மற்றும்', 'ஒரு', 'இந்த', 'அந்த', 'என்ற', 'ஆக', 'உள்ள', 'என', 'முதல்', 'போன்ற',
+]);
+
+/** Auto SEO: site article URL + keywords from title / category / tags */
+const buildAutoSeo = ({ title, slug, category, categories, tags, excerpt }) => {
+  const site = getPublicSiteUrl();
+  const catObj =
+    typeof category === 'object' && category?.slug
+      ? category
+      : categories?.find((c) => String(c._id) === String(category)) || null;
+  const canonicalUrl = getArticleAbsoluteUrl(
+    { slug: slug || slugFromTitle(title), category: catObj || category },
+    site
+  );
+
+  const catName = catObj?.nameTamil || catObj?.name || '';
+  const tagList = Array.isArray(tags)
+    ? tags
+    : String(tags || '')
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean);
+
+  const words = String(title || '')
+    .split(/[\s,|/–—:·.•\-_/\\()[\]{}]+/u)
+    .map((w) => w.trim())
+    .filter((w) => w.length > 1 && !KEYWORD_STOP.has(w.toLowerCase()));
+
+  const focusKeyword =
+    words.slice(0, 3).join(' ') ||
+    catName ||
+    'தமிழ் செய்தி';
+
+  const secondaryKeywords = [
+    ...new Set(
+      [
+        catName,
+        'தமிழ் செய்தி',
+        'Tamil news',
+        'The Great India News',
+        'Tamil Nadu',
+        ...tagList.slice(0, 6),
+        ...words.slice(0, 8),
+      ].filter(Boolean)
+    ),
+  ].slice(0, 12);
+
+  const seoTitle = String(title || '').trim().slice(0, 110);
+  const metaDescription = String(excerpt || title || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);
+
+  return {
+    canonicalUrl,
+    focusKeyword,
+    secondaryKeywords: secondaryKeywords.join(', '),
+    seoTitle,
+    metaDescription,
+  };
+};
 
 const STATUS_OPTIONS = ['DRAFT', 'PENDING', 'PUBLISHED', 'SCHEDULED', 'TRASH'];
 /** Authors can only draft or submit for admin review */
@@ -42,22 +110,32 @@ const slugFromPath = (path = '') => {
     .replace(/^-|-$/g, '');
 };
 
-/** English-only URL slug from title (Tamil → Latin transliteration) */
+const hasTamilScript = (s = '') => /[\u0B80-\u0BFF]/.test(String(s || ''));
+
+/** English-only URL slug — never Tanglish. Tamil titles return '' (keep existing English slug). */
 const slugFromTitle = (title = '') => {
   const text = String(title || '').trim();
-  let base = '';
-  try {
-    base = translitSlugify(text, { lowercase: true, separator: '-', allowedChars: 'a-zA-Z0-9-' }) || '';
-  } catch {
-    base = '';
-  }
-  base = String(base)
+  if (!text) return '';
+  // Tamil title → do not transliterate to Tanglish; caller keeps previous English slug
+  if (hasTamilScript(text)) return '';
+
+  const base = text
     .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 100);
   return base;
+};
+
+const isTanglishSlug = (slug = '') => {
+  const s = String(slug || '').toLowerCase();
+  if (!s) return false;
+  if (/(.)\1{2,}/.test(s.replace(/-/g, ''))) return true;
+  if (/lluur|ntai|perru|villlaa|aarraa|ptippu|pcumai|ilkkiy/i.test(s)) return true;
+  return false;
 };
 
 const isWeakSlug = (slug = '') =>
@@ -65,6 +143,7 @@ const isWeakSlug = (slug = '') =>
   slug.length < 2 ||
   /[^\x00-\x7f]/.test(slug) || // any non-English (Tamil etc.)
   !/[a-z]/i.test(slug) ||
+  isTanglishSlug(slug) ||
   /^rss-[a-z0-9]+$/i.test(slug) ||
   /^article-[a-z0-9]+$/i.test(slug) ||
   /^news-[a-z0-9]+$/i.test(slug) ||
@@ -135,6 +214,8 @@ const ArticleForm = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isAuthor = user?.role === 'AUTHOR';
+  const canConvertTamil =
+    !!user && ['SUPER_ADMIN', 'EDITOR', 'REPORTER'].includes(user.role);
   const statusOptions = isAuthor ? AUTHOR_STATUS_OPTIONS : STATUS_OPTIONS;
   const isEdit = Boolean(id);
 
@@ -151,6 +232,8 @@ const ArticleForm = () => {
     el.scrollBy({ top: dir * 120, behavior: 'smooth' });
   }, []);
   const [audioUploading, setAudioUploading] = useState(false);
+  const [convertingTamil, setConvertingTamil] = useState(false);
+  const [editorRemountKey, setEditorRemountKey] = useState(0);
   const [form, setForm] = useState({
     title: '',
     slug: '',
@@ -244,10 +327,11 @@ const ArticleForm = () => {
         }
         const linked = (a.mustReadArticles || []).filter((m) => m && (m._id || m));
         const title = a.title || '';
-        const fromTitle = slugFromTitle(title);
-        const slug =
-          isWeakSlug(a.slug) && fromTitle ? fromTitle : a.slug || fromTitle || '';
-        setForm({
+        const fromTitle = slugFromTitle(title); // English title only; Tamil → ''
+        // Prefer good English slug; replace Tanglish/weak when we have an English title slug
+        let slug = a.slug || fromTitle || '';
+        if (isWeakSlug(slug) && fromTitle) slug = fromTitle;
+        const loaded = {
           title,
           slug,
           excerpt: a.excerpt || '',
@@ -293,6 +377,40 @@ const ArticleForm = () => {
           socialInstagram: a.socialInstagram || '',
           socialFacebook: a.socialFacebook || '',
           socialTiktok: a.socialTiktok || '',
+        };
+        const seo = buildAutoSeo({
+          title: loaded.title,
+          slug: loaded.slug,
+          category: a.category || loaded.category,
+          categories: [],
+          tags: loaded.tags,
+          excerpt: loaded.excerpt,
+        });
+        const aeoSeed = buildRssAeoFields({
+          title: loaded.title,
+          excerpt: loaded.excerpt,
+          content: loaded.content,
+          tags: loaded.tags,
+        });
+        setForm({
+          ...loaded,
+          // Replace RSS/source URLs (tv9, etc.) with our site URL
+          canonicalUrl:
+            loaded.canonicalUrl && isOwnSiteUrl(loaded.canonicalUrl)
+              ? loaded.canonicalUrl
+              : seo.canonicalUrl,
+          focusKeyword: loaded.focusKeyword || seo.focusKeyword,
+          secondaryKeywords: loaded.secondaryKeywords || seo.secondaryKeywords,
+          seoTitle: loaded.seoTitle || seo.seoTitle,
+          metaDescription: loaded.metaDescription || seo.metaDescription,
+          ogTitle: loaded.ogTitle || seo.seoTitle,
+          ogDescription: loaded.ogDescription || seo.metaDescription,
+          entities: loaded.entities?.trim()
+            ? loaded.entities
+            : aeoSeed.entities.join(', '),
+          aeoHeadings: loaded.aeoHeadings?.trim()
+            ? loaded.aeoHeadings
+            : aeoSeed.aeoHeadings.join(', '),
         });
         // Keep previously linked articles visible even if they fall outside last-30 list
         const linkedDocs = linked.filter((m) => m && m._id && m.title);
@@ -428,10 +546,12 @@ const ArticleForm = () => {
     const { name, value, type, checked } = e.target;
     setForm((prev) => {
       if (name === 'title') {
+        const nextSlug = slugFromTitle(value);
         return {
           ...prev,
           title: value,
-          slug: slugFromTitle(value),
+          // English title → update slug; Tamil title → keep existing English slug
+          slug: nextSlug || prev.slug,
         };
       }
       return {
@@ -465,14 +585,43 @@ const ArticleForm = () => {
 
     const nextStatus = overrideStatus || form.status;
     const lockedAuthorId = isAuthor ? authors[0]?._id || form.author : form.author;
-    const autoSlug = slugFromTitle(form.title) || form.slug;
+    // Prefer English slug from English title; never Tanglish from Tamil title
+    const fromTitle = slugFromTitle(form.title);
+    const autoSlug =
+      (fromTitle && !isWeakSlug(fromTitle) ? fromTitle : '') ||
+      (!isWeakSlug(form.slug) ? form.slug : '') ||
+      fromTitle ||
+      form.slug;
+    const withSeo = applyAutoSeoFields(
+      { ...form, slug: autoSlug },
+      {
+        force:
+          !form.canonicalUrl?.trim() ||
+          !isOwnSiteUrl(form.canonicalUrl) ||
+          !form.secondaryKeywords?.trim(),
+      }
+    );
+    if (
+      withSeo.canonicalUrl !== form.canonicalUrl ||
+      withSeo.secondaryKeywords !== form.secondaryKeywords ||
+      withSeo.focusKeyword !== form.focusKeyword
+    ) {
+      setForm((p) => ({ ...p, ...withSeo }));
+    }
     const payload = {
       ...form,
+      ...withSeo,
       status: nextStatus,
       // Always send title-based slug (field is disabled / may be ignored by browser)
       slug: autoSlug,
-      tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean),
-      secondaryKeywords: (form.secondaryKeywords || '').split(',').map((t) => t.trim()).filter(Boolean),
+      tags: String(withSeo.tags || form.tags || '')
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean),
+      secondaryKeywords: String(withSeo.secondaryKeywords || '')
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean),
       entities: (form.entities || '').split(',').map((t) => t.trim()).filter(Boolean),
       aeoHeadings: (form.aeoHeadings || '').split(',').map((t) => t.trim()).filter(Boolean),
       faqs: (form.faqs || []).filter((f) => f.question && f.answer),
@@ -526,21 +675,143 @@ const ArticleForm = () => {
 
   const labelClass = 'block text-sm font-medium text-slate-700 mb-1.5';
 
+  const applyAutoSeoFields = useCallback(
+    (base, { force = false } = {}) => {
+      const seo = buildAutoSeo({
+        title: base.title,
+        slug: base.slug || slugFromTitle(base.title),
+        category: base.category,
+        categories,
+        tags: base.tags,
+        excerpt: base.excerpt,
+      });
+      const needsOwnCanonical =
+        force || !base.canonicalUrl?.trim() || !isOwnSiteUrl(base.canonicalUrl);
+      return {
+        ...base,
+        canonicalUrl: needsOwnCanonical ? seo.canonicalUrl : base.canonicalUrl,
+        focusKeyword: force || !base.focusKeyword?.trim() ? seo.focusKeyword : base.focusKeyword,
+        secondaryKeywords:
+          force || !base.secondaryKeywords?.trim()
+            ? seo.secondaryKeywords
+            : base.secondaryKeywords,
+        seoTitle: force || !base.seoTitle?.trim() ? seo.seoTitle : base.seoTitle,
+        metaDescription:
+          force || !base.metaDescription?.trim() ? seo.metaDescription : base.metaDescription,
+        ogTitle: force || !base.ogTitle?.trim() ? seo.seoTitle : base.ogTitle,
+        ogDescription:
+          force || !base.ogDescription?.trim() ? seo.metaDescription : base.ogDescription,
+      };
+    },
+    [categories]
+  );
+
+  const handleConvertToTamil = async () => {
+    if (!canConvertTamil || !isEdit || !id || convertingTamil) return;
+    if (!form.title?.trim() && !form.content?.trim()) {
+      toast.error('Add title or content first');
+      return;
+    }
+    setConvertingTamil(true);
+    try {
+      const { data } = await articleService.translateToTamil(id);
+      const a = data?.data;
+      if (a) {
+        if (a.content != null && a.content !== form.content) {
+          setEditorRemountKey((k) => k + 1);
+        }
+        setForm((p) => {
+          const next = {
+            ...p,
+            title: a.title || p.title,
+            slug: a.slug || p.slug,
+            excerpt: a.excerpt != null ? a.excerpt : p.excerpt,
+            content: a.content != null ? a.content : p.content,
+            tags: Array.isArray(a.tags) ? a.tags.join(', ') : p.tags,
+            // AEO / GEO
+            directAnswer: a.directAnswer != null ? a.directAnswer : p.directAnswer,
+            aiSummary: a.aiSummary != null ? a.aiSummary : p.aiSummary,
+            entities: Array.isArray(a.entities) ? a.entities.join(', ') : p.entities,
+            aeoHeadings: Array.isArray(a.aeoHeadings) ? a.aeoHeadings.join(', ') : p.aeoHeadings,
+            faqs: Array.isArray(a.faqs) ? a.faqs : p.faqs,
+            // SEO from API (may be empty — we auto-fill next)
+            seoTitle: a.seoTitle != null ? a.seoTitle : p.seoTitle,
+            metaDescription: a.metaDescription != null ? a.metaDescription : p.metaDescription,
+            focusKeyword: a.focusKeyword != null ? a.focusKeyword : p.focusKeyword,
+            secondaryKeywords: Array.isArray(a.secondaryKeywords)
+              ? a.secondaryKeywords.join(', ')
+              : p.secondaryKeywords,
+            canonicalUrl: a.canonicalUrl != null ? a.canonicalUrl : p.canonicalUrl,
+            ogTitle: a.ogTitle != null ? a.ogTitle : p.ogTitle,
+            ogDescription: a.ogDescription != null ? a.ogDescription : p.ogDescription,
+            twitterTitle: a.twitterTitle != null ? a.twitterTitle : p.twitterTitle,
+            twitterDescription:
+              a.twitterDescription != null ? a.twitterDescription : p.twitterDescription,
+            imageAlt: a.imageAlt != null ? a.imageAlt : p.imageAlt,
+            imageCaption: a.imageCaption != null ? a.imageCaption : p.imageCaption,
+          };
+          // Always refresh site URL + proper keywords after Tamil convert
+          return applyAutoSeoFields(next, { force: true });
+        });
+      }
+      toast.success(
+        data?.alreadyTamil
+          ? 'Already in Tamil'
+          : data?.message || 'Converted to Tamil + SEO URL/keywords'
+      );
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Tamil conversion failed');
+    } finally {
+      setConvertingTamil(false);
+    }
+  };
+
   return (
     <div>
-      <div className="mb-6">
-        <h1 className="text-xl sm:text-2xl font-bold text-slate-900">{isEdit ? 'Edit Article' : 'Add Article'}</h1>
-        <p className="text-sm text-slate-500 mt-1">
-          {isAuthor
-            ? 'Save as draft or submit for admin review. Admins publish or reject to Trash.'
-            : 'Write and publish news content'}
-        </p>
+      <div className="mb-6 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900">{isEdit ? 'Edit Article' : 'Add Article'}</h1>
+          <p className="text-sm text-slate-500 mt-1">
+            {isAuthor
+              ? 'Save as draft or submit for admin review. Admins publish or reject to Trash.'
+              : 'Write and publish news content'}
+          </p>
+        </div>
+        {isEdit && canConvertTamil ? (
+          <button
+            type="button"
+            onClick={handleConvertToTamil}
+            disabled={convertingTamil || loading}
+            className="btn-secondary text-sm py-2.5 px-4 shrink-0 disabled:opacity-50 border-teal-300 text-teal-800 hover:bg-teal-50"
+            title="Translate title, description, full content, AEO/GEO and SEO to Tamil"
+          >
+            {convertingTamil ? 'Converting…' : 'Convert to Tamil'}
+          </button>
+        ) : null}
       </div>
 
       <form onSubmit={(e) => handleSubmit(e)} className="space-y-6">
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
           <div className="xl:col-span-2 space-y-4">
             <div className="admin-card space-y-4">
+              {isEdit && canConvertTamil ? (
+                <div className="rounded-xl border border-teal-200 bg-teal-50/70 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <p className="text-xs text-teal-900 leading-relaxed">
+                    Click <strong>Convert to Tamil</strong> to translate this article’s{' '}
+                    <strong>title</strong>, <strong>short description</strong>, full{' '}
+                    <strong>Content</strong>, <strong>AEO/GEO</strong>, and <strong>SEO</strong> fields.
+                    May take up to a minute for long articles.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleConvertToTamil}
+                    disabled={convertingTamil || loading}
+                    className="btn-primary text-sm py-2 px-3 shrink-0 disabled:opacity-50"
+                  >
+                    {convertingTamil ? 'Converting…' : 'Convert to Tamil'}
+                  </button>
+                </div>
+              ) : null}
               <div>
                 <label className={labelClass}>Title *</label>
                 <input name="title" value={form.title} onChange={handleChange} required className="admin-input" />
@@ -556,7 +827,9 @@ const ArticleForm = () => {
                   placeholder="Auto from title"
                   title="Slug is generated automatically from the title"
                 />
-                <p className="text-[11px] text-slate-500 mt-1">Auto-updated from title (not editable)</p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    English-only slug (auto from English title). Tamil title keeps the existing English slug — no Tanglish.
+                  </p>
               </div>
               <div>
                 <label className={labelClass}>Short Description</label>
@@ -567,6 +840,7 @@ const ArticleForm = () => {
               <label className={labelClass}>Content *</label>
               <div className="article-editor">
                 <ReactQuill
+                  key={`quill-${editorRemountKey}`}
                   ref={quillRef}
                   theme="snow"
                   value={form.content}
@@ -599,8 +873,8 @@ const ArticleForm = () => {
                   <h3 className="font-semibold text-slate-900">AEO / GEO fields</h3>
                   <textarea name="directAnswer" value={form.directAnswer} onChange={handleChange} rows={2} className="admin-input" placeholder="Direct answer (AEO)" />
                   <textarea name="aiSummary" value={form.aiSummary} onChange={handleChange} rows={2} className="admin-input" placeholder="AI summary (GEO)" />
-                  <input name="entities" value={form.entities} onChange={handleChange} className="admin-input" placeholder="Entities (comma-separated)" />
-                  <input name="aeoHeadings" value={form.aeoHeadings} onChange={handleChange} className="admin-input" placeholder="Question headings (comma-separated)" />
+                  <input name="entities" value={form.entities} onChange={handleChange} className="admin-input" placeholder="Entities (auto from RSS title)" />
+                  <input name="aeoHeadings" value={form.aeoHeadings} onChange={handleChange} className="admin-input" placeholder="Question headings (auto from title)" />
                 </div>
               </>
             )}
@@ -902,9 +1176,12 @@ const ArticleForm = () => {
                 <h3 className="font-semibold text-slate-900">SEO</h3>
                 <input name="seoTitle" value={form.seoTitle} onChange={handleChange} className="admin-input" placeholder="SEO Title" />
                 <textarea name="metaDescription" value={form.metaDescription} onChange={handleChange} rows={2} className="admin-input" placeholder="Meta Description" />
-                <input name="focusKeyword" value={form.focusKeyword} onChange={handleChange} className="admin-input" placeholder="Focus Keyword" />
-                <input name="secondaryKeywords" value={form.secondaryKeywords} onChange={handleChange} className="admin-input" placeholder="Secondary keywords" />
-                <input name="canonicalUrl" value={form.canonicalUrl} onChange={handleChange} className="admin-input" placeholder="Canonical URL" />
+                <input name="focusKeyword" value={form.focusKeyword} onChange={handleChange} className="admin-input" placeholder="Focus Keyword (auto from title)" />
+                <input name="secondaryKeywords" value={form.secondaryKeywords} onChange={handleChange} className="admin-input" placeholder="Secondary keywords (auto)" />
+                <input name="canonicalUrl" value={form.canonicalUrl} onChange={handleChange} className="admin-input" placeholder="Canonical URL (auto site URL)" />
+                <p className="text-[11px] text-slate-500">
+                  Auto-fills as https://www.thegreatindianews.com/… from title/category. Convert to Tamil refreshes it.
+                </p>
                 <input name="ogTitle" value={form.ogTitle} onChange={handleChange} className="admin-input" placeholder="OG Title" />
                 <textarea name="ogDescription" value={form.ogDescription} onChange={handleChange} rows={2} className="admin-input" placeholder="OG Description" />
               </div>

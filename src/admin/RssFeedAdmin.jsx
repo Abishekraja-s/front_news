@@ -22,7 +22,7 @@ const emptySource = {
   createAsStatus: 'DRAFT',
   maxItemsPerFetch: 20,
   fetchFullContent: true,
-  translateToTamil: true,
+  translateToTamil: false,
 };
 
 /** Multi-website RSS presets — add as many as you need; auto-fetch runs on each enabled source */
@@ -116,9 +116,14 @@ const RssFeedAdmin = () => {
   const [selected, setSelected] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [bulkUrls, setBulkUrls] = useState('');
+  // Default “to” = today so Delete by date includes latest imports
   const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [dateTo, setDateTo] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [listUsesDates, setListUsesDates] = useState(false);
 
   const loadMeta = useCallback(() => {
     Promise.all([
@@ -141,18 +146,28 @@ const RssFeedAdmin = () => {
       .finally(() => setLoading(false));
   }, []);
 
-  const loadArticles = useCallback((page = 1) => {
-    setLoading(true);
-    rssIngestService
-      .getArticles({ page, limit: 20, status: statusFilter || undefined })
-      .then(({ data }) => {
-        setArticles(data.data || []);
-        setPagination(data.pagination || { page: 1, pages: 1, total: 0 });
-        setSelected([]);
-      })
-      .catch(() => toast.error('Failed to load RSS articles'))
-      .finally(() => setLoading(false));
-  }, [statusFilter]);
+  const loadArticles = useCallback(
+    (page = 1, { applyDates = listUsesDates } = {}) => {
+      setLoading(true);
+      rssIngestService
+        .getArticles({
+          page,
+          limit: 20,
+          status: statusFilter || undefined,
+          ...(applyDates
+            ? { from: dateFrom || undefined, to: dateTo || undefined }
+            : {}),
+        })
+        .then(({ data }) => {
+          setArticles(data.data || []);
+          setPagination(data.pagination || { page: 1, pages: 1, total: 0 });
+          setSelected([]);
+        })
+        .catch(() => toast.error('Failed to load RSS articles'))
+        .finally(() => setLoading(false));
+    },
+    [statusFilter, dateFrom, dateTo, listUsesDates]
+  );
 
   useEffect(() => {
     loadMeta();
@@ -182,7 +197,7 @@ const RssFeedAdmin = () => {
       createAsStatus: row.createAsStatus || 'DRAFT',
       maxItemsPerFetch: row.maxItemsPerFetch || 20,
       fetchFullContent: row.fetchFullContent !== false,
-      translateToTamil: row.translateToTamil !== false,
+      translateToTamil: false,
     });
     setEditId(row._id);
     setShowForm(true);
@@ -254,7 +269,7 @@ const RssFeedAdmin = () => {
           createAsStatus: 'DRAFT',
           maxItemsPerFetch: 20,
           fetchFullContent: true,
-          translateToTamil: true,
+          translateToTamil: false,
         });
         created += 1;
       } catch {
@@ -446,40 +461,68 @@ const RssFeedAdmin = () => {
     if (!all && !dateFrom && !dateTo) {
       return toast.error('Pick a from and/or to date');
     }
+
+    // Confirm FIRST (before any await) — browsers block confirm() after async gaps
+    const statusLabel = statusFilter || 'all statuses';
+    const rangeLabel = [dateFrom || '…', dateTo || '…'].join(' → ');
+    if (all) {
+      const shown = pagination.total || 0;
+      if (!shown) return toast.error('No imported articles match the current filters');
+      if (
+        !confirm(
+          `Permanently delete ALL ${shown} imported article(s) with status “${statusLabel}”? This cannot be undone.`
+        )
+      ) {
+        return;
+      }
+    } else if (
+      !confirm(
+        `Permanently delete imported article(s) with status “${statusLabel}” imported ${rangeLabel}? This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+
     try {
       setBulkBusy(true);
       const payload = {
         status: statusFilter || undefined,
-        dryRun: true,
         ...(all
           ? { all: true }
           : { from: dateFrom || undefined, to: dateTo || undefined }),
       };
-      const preview = await rssIngestService.deleteByDate(payload);
-      const count = preview.data?.data?.count ?? 0;
+
+      // Optional dry-run to show exact count / helpful empty message
+      const preview = await rssIngestService.deleteByDate({ ...payload, dryRun: true });
+      const count = preview?.data?.data?.count ?? 0;
+      const newest = preview?.data?.data?.newestImportedAt;
       if (!count) {
+        const newestDay = newest ? String(newest).slice(0, 10) : null;
         toast.error(
           all
             ? 'No imported articles match the status filter'
-            : `No articles in that date range (${pagination.total || 0} total shown — widen dates or use Delete all matching)`
+            : newestDay
+              ? `No articles in ${rangeLabel}. Newest import is ${newestDay} — set “to” to today, then try again (or use Delete all matching).`
+              : `No articles in ${rangeLabel}. Widen dates or use Delete all matching.`
         );
         return;
       }
-      const statusLabel = statusFilter || 'all statuses';
-      const rangeLabel = [dateFrom || '…', dateTo || '…'].join(' → ');
-      const scopeLabel = all
-        ? `ALL ${count} imported article(s) (${statusLabel})`
-        : `${count} imported article(s) imported ${rangeLabel} (${statusLabel})`;
-      if (!confirm(`Permanently delete ${scopeLabel}? This cannot be undone.`)) {
-        return;
-      }
+
+      toast.loading(`Deleting ${count} article(s)…`, { id: 'rss-bulk-del' });
       const { data } = await rssIngestService.deleteByDate({
         ...payload,
         dryRun: false,
       });
-      toast.success(data.message || `Deleted ${data.data?.deleted || 0}`);
+      toast.dismiss('rss-bulk-del');
+      const deleted = data?.data?.deleted ?? 0;
+      if (!deleted) {
+        toast.error(data?.message || 'No articles were deleted');
+        return;
+      }
+      toast.success(data.message || `Deleted ${deleted}`);
       loadArticles(1);
     } catch (err) {
+      toast.dismiss('rss-bulk-del');
       toast.error(err.response?.data?.message || 'Delete failed');
     } finally {
       setBulkBusy(false);
@@ -981,18 +1024,11 @@ const RssFeedAdmin = () => {
               />
               Fetch full / big article content (not only RSS description)
             </label>
-            <label className="flex items-center gap-2 text-sm text-slate-700">
-              <input
-                type="checkbox"
-                checked={form.translateToTamil}
-                onChange={(e) => setForm({ ...form, translateToTamil: e.target.checked })}
-                className="rounded border-slate-300"
-              />
-              Translate to Tamil on fetch
-            </label>
           </div>
           <p className="text-xs text-slate-500">
-            Opens each story page and pulls the full article body (RSS feeds usually send only a short description). Then translates title + full body to Tamil (Gemini when available, otherwise free MyMemory). Keep Auto-fetch ON so new items convert automatically.
+            Opens each story page and pulls the full article body (RSS usually sends only a short description).
+            Articles stay in English on import — open each article → <strong>Edit</strong> →{' '}
+            <strong>Convert to Tamil</strong> to translate one by one.
           </p>
           <div className="flex gap-2">
             <button type="submit" disabled={saving} className="btn-primary text-sm disabled:opacity-50">
@@ -1088,6 +1124,28 @@ const RssFeedAdmin = () => {
             </div>
             <button
               type="button"
+              onClick={() => {
+                setListUsesDates(true);
+                loadArticles(1, { applyDates: true });
+              }}
+              disabled={bulkBusy || (!dateFrom && !dateTo)}
+              className="btn-secondary text-sm disabled:opacity-50"
+            >
+              Apply date filter
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setListUsesDates(false);
+                loadArticles(1, { applyDates: false });
+              }}
+              disabled={bulkBusy || !listUsesDates}
+              className="btn-secondary text-sm disabled:opacity-50"
+            >
+              Clear dates on list
+            </button>
+            <button
+              type="button"
               onClick={handleDeleteByDate}
               disabled={bulkBusy || (!dateFrom && !dateTo)}
               className="text-sm font-semibold px-3 py-2 rounded-lg border border-rose-300 text-rose-700 bg-rose-50 hover:bg-rose-100 disabled:opacity-50"
@@ -1103,8 +1161,9 @@ const RssFeedAdmin = () => {
               Delete all matching ({pagination.total || 0})
             </button>
             <p className="text-xs text-slate-500 w-full">
-              Uses the status filter above. Date range must cover import days (widen &quot;to&quot; through today).
-              For a full clear of the list, use <strong>Delete all matching</strong>.
+              Status filter above always applies. Set <strong>Imported to</strong> to <strong>today</strong>
+              {' '}(not an older date) or Delete by date finds 0. Use <strong>Delete all matching</strong> to clear
+              every listed Draft/status row.
             </p>
           </div>
 

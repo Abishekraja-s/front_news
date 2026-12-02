@@ -6,8 +6,21 @@ export const FALLBACK_TITLE = 'The Great India News - தி கிரேட் 
 export const FALLBACK_DESCRIPTION = 'Latest Tamil news from Tamil Nadu, India and World.';
 
 /** Production site — never use localhost for OG / share URLs */
-export const PRODUCTION_SITE = 'https://thegreatindianews.netlify.app';
+export const PRODUCTION_SITE = 'https://www.thegreatindianews.com';
 export const PRODUCTION_API = 'https://news-backend-pxp9-a6j6.onrender.com';
+
+/** True when URL is on our public site (not RSS/source domains). */
+export const isOwnSiteUrl = (url = '') => {
+  try {
+    const host = new URL(String(url).trim()).hostname.replace(/^www\./i, '');
+    return (
+      host === 'thegreatindianews.com' ||
+      host === 'thegreatindianews.netlify.app'
+    );
+  } catch {
+    return false;
+  }
+};
 
 export const DEFAULT_OG_IMAGE_PATH = '/assets/images/default-og-image.jpg';
 
@@ -81,8 +94,11 @@ export const buildArticleSocialMeta = (article) => {
     : siteOrigin;
 
   const rawCanonical = (article?.canonicalUrl || '').trim();
+  // Ignore RSS/source canonicals — always prefer our site article URL
   const canonicalLink =
-    rawCanonical.startsWith('http://') || rawCanonical.startsWith('https://')
+    rawCanonical &&
+    (rawCanonical.startsWith('http://') || rawCanonical.startsWith('https://')) &&
+    isOwnSiteUrl(rawCanonical)
       ? toHttps(rawCanonical)
       : siteArticleUrl;
 

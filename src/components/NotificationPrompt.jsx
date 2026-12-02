@@ -56,29 +56,35 @@ const getBrowserPermission = () => {
 const isNotificationsAllowed = () => getBrowserPermission() === 'granted';
 
 /**
- * Auto-open rules:
- * - once per calendar day (even if already granted) via DAY_KEY
- * - "default": also respect 45m snooze after Not now
+ * Auto-open rules (only while browser permission is still undecided):
+ * - once per calendar day via DAY_KEY
+ * - never auto-open when already granted or denied (Enable cannot re-prompt if blocked)
+ * - respect 45m snooze after "Not now"
+ * - respect 7d snooze after blocked / dismissed while denied
  */
 const shouldAutoShowPrompt = () => {
   if (typeof window === 'undefined') return false;
   if (!('Notification' in window)) return false;
 
-  // Already auto-shown today → stop (dedicated day key; not status/at timestamps)
+  const perm = Notification.permission;
+  // Browser already decided — no auto popup (avoids Enable → close → show loop)
+  if (perm === 'granted' || perm === 'denied') return false;
+
   if (wasShownToday()) return false;
 
   const saved = readState();
-  const perm = Notification.permission;
-
-  // Undecided — honor short snooze after "Not now"
-  if (perm === 'default') {
-    if (saved?.status === 'later' && saved.at && Date.now() - saved.at < SNOOZE_MS) {
-      return false;
-    }
+  if (saved?.status === 'later' && saved.at && Date.now() - saved.at < SNOOZE_MS) {
+    return false;
+  }
+  if (
+    (saved?.status === 'denied' || saved?.status === 'blocked') &&
+    saved.at &&
+    Date.now() - saved.at < BLOCKED_SNOOZE_MS
+  ) {
+    return false;
   }
 
-  // granted / denied / default (not snoozed) → show today
-  return true;
+  return perm === 'default';
 };
 
 async function ensureServiceWorker() {
@@ -217,19 +223,30 @@ const NotificationPrompt = ({ stacked = false }) => {
   const onAllow = async () => {
     if (busy) return;
     const perm = getBrowserPermission();
+
+    // Already blocked — browser will NOT show the permission dialog again.
+    // Closing + snoozing stops the Enable → popup → Enable loop.
     if (perm === 'denied') {
-      // Browser blocks re-prompt — keep red mark, close card
-      dismiss('denied');
+      dismiss('blocked');
       return;
     }
+
+    if (perm === 'granted') {
+      setAllowed(true);
+      dismiss('allowed');
+      return;
+    }
+
     setBusy(true);
     try {
       const permission = await requestPermissionAndNotify();
+      refreshPermission();
       if (permission === 'granted') {
         setAllowed(true);
         dismiss('allowed');
       } else if (permission === 'denied') {
-        dismiss('denied');
+        // User (or browser) blocked — do not keep re-opening with Enable
+        dismiss('blocked');
       } else {
         dismiss('later');
       }

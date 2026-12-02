@@ -28,6 +28,8 @@ export const articleService = {
   delete: (id, permanent = false) =>
     api.delete(`/articles/${id}${permanent ? '?permanent=true' : ''}`),
   addLiveUpdate: (id, data) => api.post(`/articles/${id}/live-updates`, data),
+  /** Manual English → Tamil for one article (edit page) */
+  translateToTamil: (id) => api.post(`/articles/${id}/translate-tamil`),
   getDashboardStats: () => api.get('/articles/dashboard/stats'),
 };
 

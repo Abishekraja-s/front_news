@@ -9,7 +9,7 @@ const API = (Deno.env.get('VITE_API_URL') || 'https://news-backend-pxp9-a6j6.onr
   /\/$/,
   ''
 );
-const SITE = (Deno.env.get('VITE_SITE_URL') || 'https://thegreatindianews.netlify.app').replace(
+const SITE = (Deno.env.get('VITE_SITE_URL') || 'https://www.thegreatindianews.com').replace(
   /\/$/,
   ''
 );

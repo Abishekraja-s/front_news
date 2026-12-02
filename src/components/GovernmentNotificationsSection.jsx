@@ -206,7 +206,7 @@ const FeaturedHero = ({ items }) => {
           style={{ lineHeight: 1.4 }}
         >
           {itemTitle(item)}
-        </h3>
+    </h3>
         {itemSummary(item) ? (
           <p className="mt-2 text-sm text-white/80 line-clamp-2 leading-relaxed">{itemSummary(item)}</p>
         ) : null}
@@ -225,17 +225,17 @@ const FeaturedHero = ({ items }) => {
             </svg>
             {item.sourceName || item.department || 'Official'}
           </span>
-        </div>
+    </div>
         {item.officialUrl ? (
-          <a
-            href={item.officialUrl}
-            target="_blank"
-            rel="noopener noreferrer"
+      <a
+        href={item.officialUrl}
+        target="_blank"
+        rel="noopener noreferrer"
             className="mt-5 inline-flex w-fit items-center gap-1.5 rounded-full px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-lg hover:brightness-110 transition"
             style={{ backgroundColor: ACCENT }}
-          >
-            View official source →
-          </a>
+      >
+        View official source →
+      </a>
         ) : null}
       </div>
     </article>
@@ -290,7 +290,7 @@ const SideCard = ({ item }) => {
           </svg>
         </a>
       ) : null}
-    </article>
+  </article>
   );
 };
 
@@ -427,25 +427,25 @@ const GovernmentNotificationsSection = () => {
   const jsonLd =
     showBlock
       ? {
-          '@context': 'https://schema.org',
-          '@type': 'ItemList',
-          name: titles.latest || 'Government Notifications',
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: titles.latest || 'Government Notifications',
           itemListElement: pool.slice(0, 8).map((item, i) => ({
-            '@type': 'ListItem',
-            position: i + 1,
-            name: item.title,
-            url: item.officialUrl || undefined,
-            datePublished: item.publishedAt,
-          })),
+      '@type': 'ListItem',
+      position: i + 1,
+      name: item.title,
+      url: item.officialUrl || undefined,
+      datePublished: item.publishedAt,
+    })),
         }
       : null;
 
   return (
     <section className="mb-10 min-w-0">
       {jsonLd && (
-        <Helmet>
-          <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>
-        </Helmet>
+      <Helmet>
+        <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>
+      </Helmet>
       )}
 
       {showBlock && (
@@ -481,7 +481,7 @@ const GovernmentNotificationsSection = () => {
                 <div className="min-w-0">
                   <h2 className="text-xl sm:text-2xl md:text-[1.7rem] font-bold text-white font-tamil leading-tight">
                     {titles.latestTa || 'அரசு அறிவிப்புகள்'}
-                  </h2>
+            </h2>
                   <p className="text-sm text-blue-100/90 mt-0.5">
                     {titles.latest || 'Government Notifications'}
                   </p>
@@ -564,11 +564,11 @@ const GovernmentNotificationsSection = () => {
                 </div>
 
                 {featuredItems.length > 5 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {featuredItems.slice(5, 11).map((item, idx) => (
                       <SideCard key={item._id || item.officialUrl || `extra-${idx}`} item={item} />
-                    ))}
-                  </div>
+            ))}
+          </div>
                 )}
               </>
             )}
@@ -586,13 +586,13 @@ const GovernmentNotificationsSection = () => {
                     />
                   ))}
                 </div>
-                <Link
-                  to="/government-notifications"
+            <Link
+              to="/government-notifications"
                   className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-full px-5 py-3 text-sm font-bold text-white shadow-lg hover:brightness-110 transition"
                   style={{ backgroundColor: ACCENT }}
-                >
+            >
                   View All Notifications →
-                </Link>
+            </Link>
               </div>
             </div>
           </div>
