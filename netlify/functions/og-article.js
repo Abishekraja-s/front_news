@@ -13,10 +13,39 @@ const SITE = (process.env.VITE_SITE_URL || 'https://www.thegreatindianews.com').
   /\/$/,
   ''
 );
+/**
+ * HARDCODED — do not read VITE_SITE_URL / www for OG images.
+ * Live www.thegreatindianews.com/og/img returns 404; WhatsApp then shows no thumbnail.
+ */
+const OG_HOST = 'https://thegreatindianews.netlify.app';
 const SITE_NAME = 'The Great India News';
 const FALLBACK_TITLE = 'The Great India News - தி கிரேட் இந்தியா நியூஸ்';
 const FALLBACK_DESC = 'Latest Tamil news from Tamil Nadu, India and World.';
-const DEFAULT_OG = `${SITE}/assets/images/default-og-image.jpg`;
+const DEFAULT_OG = `${OG_HOST}/assets/images/default-og-image.jpg`;
+
+const stripImageQuery = (u = '') => {
+  try {
+    const parsed = new URL(u);
+    parsed.search = '';
+    parsed.hash = '';
+    return parsed.toString();
+  } catch {
+    return String(u || '').split('?')[0].split('#')[0];
+  }
+};
+
+const isWeakImage = (u = '') =>
+  !u || /default-og-image\.jpg/i.test(u);
+
+/** Prefer real featuredImage over default ogImage; picsum still OK (proxied). */
+const pickShareImage = (ogImage, featuredImage) => {
+  const og = String(ogImage || '').trim();
+  const feat = String(featuredImage || '').trim();
+  if (feat && !isWeakImage(feat)) return feat;
+  if (og && !isWeakImage(og)) return og;
+  if (feat) return feat;
+  return og;
+};
 
 const escapeHtml = (s = '') =>
   String(s)
@@ -42,10 +71,13 @@ const toBase64Url = (s) =>
     .replace(/\//g, '_')
     .replace(/=+$/g, '');
 
+/** Never emit www.thegreatindianews.com for OG images ( /og/img is 404 there ). */
+const rewriteToOgHost = (img = '') =>
+  String(img).replace(/https?:\/\/(www\.)?thegreatindianews\.com/gi, OG_HOST);
+
 /**
  * Absolute HTTPS featured image for WhatsApp/Facebook.
- * Third-party hosts (incl. picsum) → same-origin /og/img/<token>.jpg (no ?query —
- * WhatsApp rejects query-string og:image and blocks picsum directly with 405).
+ * ALWAYS netlify.app — never www (404). External → /og/img/<token>.jpg
  */
 const toAbsoluteImage = (image) => {
   if (!image || !String(image).trim()) return DEFAULT_OG;
@@ -53,13 +85,17 @@ const toAbsoluteImage = (image) => {
   if (/^http:\/\//i.test(img)) img = img.replace(/^http:/i, 'https:');
   if (img.startsWith('/')) img = `${API}${img}`;
   else if (!/^https:\/\//i.test(img)) img = `${API}/${img}`;
+  img = stripImageQuery(img);
+  img = rewriteToOgHost(img);
   if (isLocal(img) || !img.startsWith('https://')) return DEFAULT_OG;
-  // Already on our site (incl. previous /og/img/ proxies)
-  if (img.startsWith(SITE)) return img;
-  // Our API uploads — direct HTTPS is fine
+  // Already a working Netlify OG proxy URL
+  if (img.startsWith(`${OG_HOST}/og/img/`)) return img;
+  // Site static default only — keep on netlify.app (never www)
+  if (img.startsWith(`${OG_HOST}/assets/`)) return img;
+  // API uploads on Render — direct HTTPS OK for crawlers
   if (img.includes('onrender.com') && !/picsum\.photos/i.test(img)) return img;
-  // Proxy through Netlify so WhatsApp can download the bytes
-  return `${SITE}/og/img/${toBase64Url(img)}.jpg`;
+  // BBC / tv9 / picsum / any other host → ALWAYS netlify.app /og/img/<token>.jpg
+  return `${OG_HOST}/og/img/${toBase64Url(img)}.jpg`;
 };
 
 const renderHtml = ({ title, description, image, pageUrl, shareUrl }, { redirect = false } = {}) => {
@@ -80,6 +116,7 @@ const renderHtml = ({ title, description, image, pageUrl, shareUrl }, { redirect
 <html lang="ta">
 <head>
   <meta charset="utf-8" />
+  <!-- og-build: netlify-hardcoded-v11 -->
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${t}</title>
   <link rel="canonical" href="${article}" />
@@ -90,7 +127,6 @@ const renderHtml = ({ title, description, image, pageUrl, shareUrl }, { redirect
   <meta property="og:description" content="${d}" />
   <meta property="og:image" content="${img}" />
   <meta property="og:image:secure_url" content="${img}" />
-  <meta property="og:image:type" content="image/jpeg" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="${t}" />
@@ -130,7 +166,7 @@ async function loadMeta(slug) {
               a.ogDescription || a.metaDescription || a.excerpt || stripHtml(a.content || ''),
               200
             ) || FALLBACK_DESC,
-          image: toAbsoluteImage(a.ogImage || a.featuredImage),
+          image: toAbsoluteImage(pickShareImage(a.ogImage, a.featuredImage)),
           pageUrl: a.category?.slug
             ? `${SITE}/${a.category.slug}/${a.slug || slug}`
             : `${SITE}/news/${a.slug || slug}`,
@@ -187,7 +223,8 @@ export async function handler(event) {
 
   try {
     const decoded = decodeURIComponent(slug);
-    const shareUrl = `${SITE}/og/news/${encodeURIComponent(decoded)}`;
+    // og:url = working Netlify share URL (never www while /og is 404, never SPA page)
+    const shareUrl = `${OG_HOST}/og/news/${encodeURIComponent(decoded)}`;
     const meta = await loadMeta(decoded);
     if (!meta) {
       return {

@@ -13,10 +13,34 @@ const SITE = (Deno.env.get('VITE_SITE_URL') || 'https://www.thegreatindianews.co
   /\/$/,
   ''
 );
+/** HARDCODED — never www ( /og/img 404 → WhatsApp blank thumbnail ). */
+const OG_HOST = 'https://thegreatindianews.netlify.app';
 const SITE_NAME = 'The Great India News';
 const FALLBACK_TITLE = 'The Great India News - தி கிரேட் இந்தியா நியூஸ்';
 const FALLBACK_DESC = 'Latest Tamil news from Tamil Nadu, India and World.';
-const DEFAULT_OG = `${SITE}/assets/images/default-og-image.jpg`;
+const DEFAULT_OG = `${OG_HOST}/assets/images/default-og-image.jpg`;
+
+const stripImageQuery = (u = '') => {
+  try {
+    const parsed = new URL(u);
+    parsed.search = '';
+    parsed.hash = '';
+    return parsed.toString();
+  } catch {
+    return String(u || '').split('?')[0].split('#')[0];
+  }
+};
+
+const isWeakImage = (u = '') => !u || /default-og-image\.jpg/i.test(u);
+
+const pickShareImage = (ogImage, featuredImage) => {
+  const og = String(ogImage || '').trim();
+  const feat = String(featuredImage || '').trim();
+  if (feat && !isWeakImage(feat)) return feat;
+  if (og && !isWeakImage(og)) return og;
+  if (feat) return feat;
+  return og;
+};
 
 const escapeHtml = (s = '') =>
   String(s)
@@ -40,40 +64,48 @@ const toBase64Url = (s) => {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 };
 
-/** Third-party → /og/img/<token>.jpg so WhatsApp can fetch (no ?query, no picsum 405) */
+const rewriteToOgHost = (img = '') =>
+  String(img).replace(/https?:\/\/(www\.)?thegreatindianews\.com/gi, OG_HOST);
+
+/** Third-party → netlify.app /og/img/<token>.jpg (never www) */
 const toAbsoluteImage = (image) => {
   if (!image || !String(image).trim()) return DEFAULT_OG;
   let img = String(image).trim();
   if (/^http:\/\//i.test(img)) img = img.replace(/^http:/i, 'https:');
   if (img.startsWith('/')) img = `${API}${img}`;
   else if (!/^https:\/\//i.test(img)) img = `${API}/${img}`;
+  img = stripImageQuery(img);
+  img = rewriteToOgHost(img);
   if (/localhost|127\.0\.0\.1/i.test(img) || !img.startsWith('https://')) return DEFAULT_OG;
-  if (img.startsWith(SITE)) return img;
+  if (img.startsWith(`${OG_HOST}/og/img/`)) return img;
+  if (img.startsWith(`${OG_HOST}/assets/`)) return img;
   if (img.includes('onrender.com') && !/picsum\.photos/i.test(img)) return img;
-  return `${SITE}/og/img/${toBase64Url(img)}.jpg`;
+  return `${OG_HOST}/og/img/${toBase64Url(img)}.jpg`;
 };
 
-const buildHtml = ({ title, description, image, pageUrl }) => {
+const buildHtml = ({ title, description, image, pageUrl, shareUrl }) => {
   const t = escapeHtml(title || FALLBACK_TITLE);
   const d = escapeHtml(description || FALLBACK_DESC);
   const img = escapeHtml(image || DEFAULT_OG);
-  const url = escapeHtml(pageUrl);
+  const article = escapeHtml(pageUrl);
+  // og:url = this crawler document (or /og/news), never SPA-only mismatch
+  const ogUrl = escapeHtml(shareUrl || pageUrl);
 
   return `<!DOCTYPE html>
 <html lang="ta"><head>
 <meta charset="utf-8" />
+<!-- og-build: netlify-hardcoded-v11 -->
 <title>${t}</title>
-<link rel="canonical" href="${url}" />
+<link rel="canonical" href="${article}" />
 <meta name="description" content="${d}" />
 <meta property="og:title" content="${t}" />
 <meta property="og:description" content="${d}" />
 <meta property="og:image" content="${img}" />
 <meta property="og:image:secure_url" content="${img}" />
-<meta property="og:image:type" content="image/jpeg" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:image:alt" content="${t}" />
-<meta property="og:url" content="${url}" />
+<meta property="og:url" content="${ogUrl}" />
 <meta property="og:type" content="article" />
 <meta property="og:site_name" content="${escapeHtml(SITE_NAME)}" />
 <meta property="og:locale" content="ta_IN" />
@@ -104,7 +136,7 @@ async function loadArticleMeta(slug) {
               a.ogDescription || a.metaDescription || a.excerpt || stripHtml(a.content || ''),
               200
             ) || FALLBACK_DESC,
-          image: toAbsoluteImage(a.ogImage || a.featuredImage),
+          image: toAbsoluteImage(pickShareImage(a.ogImage, a.featuredImage)),
           pageUrl: a.category?.slug
             ? `${SITE}/${a.category.slug}/${a.slug || slug}`
             : `${SITE}/news/${a.slug || slug}`,
@@ -151,8 +183,10 @@ export default async (request, context) => {
   try {
     const meta = await loadArticleMeta(slug);
     if (!meta?.title) return context.next();
+    // Keep crawlers on Netlify OG document when possible
+    const shareUrl = `${OG_HOST}/og/news/${encodeURIComponent(slug)}`;
 
-    return new Response(buildHtml(meta), {
+    return new Response(buildHtml({ ...meta, shareUrl }), {
       status: 200,
       headers: {
         'content-type': 'text/html; charset=utf-8',

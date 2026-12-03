@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import toast from 'react-hot-toast';
-import { getPublicApiUrl, getPublicSiteUrl } from '../utils/seo';
+import { getPublicSiteUrl } from '../utils/seo';
 
 /** Official brand colors */
 const BRAND = {
@@ -8,6 +8,7 @@ const BRAND = {
   facebook: '#1877F2',
   x: '#000000',
   telegram: '#26A5E4',
+  instagram: '#E4405F',
 };
 
 const IconWhatsApp = ({ className = 'w-6 h-6' }) => (
@@ -34,6 +35,12 @@ const IconTelegram = ({ className = 'w-6 h-6' }) => (
   </svg>
 );
 
+const IconInstagram = ({ className = 'w-6 h-6' }) => (
+  <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden>
+    <path d="M7.8 2h8.4C19.4 2 22 4.6 22 7.8v8.4a5.8 5.8 0 01-5.8 5.8H7.8C4.6 22 2 19.4 2 16.2V7.8A5.8 5.8 0 017.8 2zm-.2 2A3.6 3.6 0 004 7.6v8.8A3.6 3.6 0 007.6 20h8.8a3.6 3.6 0 003.6-3.6V7.6A3.6 3.6 0 0016.4 4H7.6zm9.65 1.5a1.25 1.25 0 110 2.5 1.25 1.25 0 010-2.5zM12 7a5 5 0 110 10 5 5 0 010-10zm0 2a3 3 0 100 6 3 3 0 000-6z" />
+  </svg>
+);
+
 const IconCopy = () => (
   <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
     <rect x="9" y="9" width="11" height="11" rx="2" />
@@ -41,34 +48,44 @@ const IconCopy = () => (
   </svg>
 );
 
+/** Working Netlify OG host (www /og is 404 until DNS points at this Netlify site). */
+const NETLIFY_OG_HOST = 'https://thegreatindianews.netlify.app';
+const isLocalHost = (u = '') => /localhost|127\.0\.0\.1/i.test(u);
+
 /**
  * Share: title + link only.
  * Official brand icon colors on light tiles (clipped corner).
  */
 const ShareButtons = ({ url, title, slug, categorySlug }) => {
   const siteBase = useMemo(() => getPublicSiteUrl(), []);
-  const apiBase = useMemo(() => getPublicApiUrl(), []);
 
   const pageUrl = useMemo(() => {
-    if (url && /^https:\/\//i.test(url) && !/localhost|127\.0\.0\.1/i.test(url)) return url;
+    if (url && /^https:\/\//i.test(url) && !isLocalHost(url)) return url;
     if (slug && categorySlug) return `${siteBase}/${categorySlug}/${slug}`;
     if (slug) return `${siteBase}/news/${slug}`;
     return siteBase;
   }, [url, slug, categorySlug, siteBase]);
 
   /**
-   * Prefer site /og/news (pretty). Fallback: API /share/news — always server HTML with
-   * og:title + direct og:image (WhatsApp needs this; SPA shell has no article preview).
+   * WhatsApp/Facebook need server HTML with og:* (SPA has none).
+   * ALWAYS use netlify.app /og/news until www DNS serves /og with 200.
+   * VITE_SHARE_VIA_SITE=true → www only after that works.
    */
   const previewUrl = useMemo(() => {
     if (!slug) return pageUrl;
     const enc = encodeURIComponent(slug);
-    // Site OG page (Netlify function). v= busts failed WhatsApp image cache.
-    if (siteBase) return `${siteBase}/og/news/${enc}?v=5`;
-    return `${apiBase}/share/news/${enc}`;
-  }, [slug, siteBase, apiBase, pageUrl]);
+    const viaWww =
+      String(import.meta.env.VITE_SHARE_VIA_SITE || '').toLowerCase() === 'true' &&
+      siteBase &&
+      !isLocalHost(siteBase) &&
+      /thegreatindianews\.com$/i.test(
+        String(siteBase).replace(/^https?:\/\//i, '').split('/')[0]
+      );
+    if (viaWww) return `${siteBase.replace(/\/$/, '')}/og/news/${enc}?v=11`;
+    return `${NETLIFY_OG_HOST}/og/news/${enc}?v=11`;
+  }, [slug, siteBase, pageUrl]);
 
-  // WhatsApp: title in text + link on its own line for rich preview
+  // WhatsApp / Instagram caption: title + link
   const shareText = useMemo(() => {
     const t = (title || '').trim();
     return t ? `${t}\n\n${previewUrl}` : previewUrl;
@@ -118,6 +135,17 @@ const ShareButtons = ({ url, title, slug, categorySlug }) => {
     }
   };
 
+  /** Instagram has no web sharer — copy caption + OG link for paste in IG */
+  const shareInstagram = async () => {
+    try {
+      await navigator.clipboard.writeText(shareText);
+      toast.success('Caption + link copied — paste in Instagram');
+      window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
+    } catch {
+      toast.error('Could not copy for Instagram');
+    }
+  };
+
   return (
     <aside
       className="share-signal overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
@@ -156,7 +184,7 @@ const ShareButtons = ({ url, title, slug, categorySlug }) => {
             </button>
           </div>
 
-          <ul className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
             {shares.map((s) => (
               <li key={s.id}>
                 <a
@@ -166,7 +194,8 @@ const ShareButtons = ({ url, title, slug, categorySlug }) => {
                   className="share-signal-btn group flex flex-col items-center justify-center gap-1.5 min-h-[76px] sm:min-h-[84px] text-white hover:-translate-y-0.5 transition-transform duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 focus-visible:ring-offset-2"
                   style={{
                     backgroundColor: s.bg,
-                    clipPath: 'polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%)',
+                    clipPath:
+                      'polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%)',
                   }}
                   aria-label={`Share on ${s.name}`}
                 >
@@ -179,6 +208,26 @@ const ShareButtons = ({ url, title, slug, categorySlug }) => {
                 </a>
               </li>
             ))}
+            <li>
+              <button
+                type="button"
+                onClick={shareInstagram}
+                className="share-signal-btn group w-full flex flex-col items-center justify-center gap-1.5 min-h-[76px] sm:min-h-[84px] text-white hover:-translate-y-0.5 transition-transform duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 focus-visible:ring-offset-2"
+                style={{
+                  backgroundColor: BRAND.instagram,
+                  clipPath:
+                    'polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%)',
+                }}
+                aria-label="Share on Instagram"
+              >
+                <span className="opacity-100 group-hover:scale-110 transition-transform drop-shadow-sm">
+                  <IconInstagram className="w-[22px] h-[22px] text-white" />
+                </span>
+                <span className="text-[10px] sm:text-[11px] font-bold tracking-wide uppercase text-white">
+                  Instagram
+                </span>
+              </button>
+            </li>
           </ul>
         </div>
       </div>
