@@ -116,7 +116,7 @@ const renderHtml = ({ title, description, image, pageUrl, shareUrl }, { redirect
 <html lang="ta">
 <head>
   <meta charset="utf-8" />
-  <!-- og-build: netlify-hardcoded-v13 -->
+  <!-- og-build: netlify-hardcoded-v14 -->
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${t}</title>
   <link rel="canonical" href="${article}" />
@@ -220,10 +220,14 @@ export async function handler(event) {
     // og:url = working Netlify share URL (never www while /og is 404, never SPA page)
     const shareUrl = `${OG_HOST}/og/news/${encodeURIComponent(decoded)}`;
     const meta = await loadMeta(decoded);
+    // Always HTTP 200 — WhatsApp ignores og:* on 404 and shows raw URL only.
     if (!meta) {
       return {
-        statusCode: 404,
-        headers: { 'content-type': 'text/html; charset=utf-8' },
+        statusCode: 200,
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'public, max-age=60, must-revalidate',
+        },
         body: renderHtml(
           {
             title: FALLBACK_TITLE,

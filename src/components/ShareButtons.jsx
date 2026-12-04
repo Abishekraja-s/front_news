@@ -99,8 +99,8 @@ const ShareButtons = ({ url, title, slug, categorySlug }) => {
       /thegreatindianews\.com$/i.test(
         String(siteBase).replace(/^https?:\/\//i, '').split('/')[0]
       );
-    if (viaWww) return `${siteBase.replace(/\/$/, '')}/og/news/${enc}?v=13`;
-    return `${NETLIFY_OG_HOST}/og/news/${enc}?v=13`;
+    if (viaWww) return `${siteBase.replace(/\/$/, '')}/og/news/${enc}?v=14`;
+    return `${NETLIFY_OG_HOST}/og/news/${enc}?v=14`;
   }, [shareSlug, siteBase, pageUrl]);
 
   // WhatsApp / Instagram caption: title + link
