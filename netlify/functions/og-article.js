@@ -116,7 +116,7 @@ const renderHtml = ({ title, description, image, pageUrl, shareUrl }, { redirect
 <html lang="ta">
 <head>
   <meta charset="utf-8" />
-  <!-- og-build: netlify-hardcoded-v11 -->
+  <!-- og-build: netlify-hardcoded-v12 -->
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${t}</title>
   <link rel="canonical" href="${article}" />

@@ -66,14 +66,32 @@ const ShareButtons = ({ url, title, slug, categorySlug }) => {
     return siteBase;
   }, [url, slug, categorySlug, siteBase]);
 
+  /** Prefer prop slug; else parse from article URL so share always hits /og/news. */
+  const shareSlug = useMemo(() => {
+    if (slug) return String(slug).trim();
+    const candidate = url || pageUrl || '';
+    try {
+      const u = new URL(candidate, 'https://thegreatindianews.netlify.app');
+      const parts = u.pathname.split('/').filter(Boolean);
+      if (parts[0] === 'og' && parts[1] === 'news' && parts[2]) {
+        return decodeURIComponent(parts[2]);
+      }
+      if (parts[0] === 'news' && parts[1]) return decodeURIComponent(parts[1]);
+      if (parts.length >= 2) return decodeURIComponent(parts[parts.length - 1]);
+    } catch {
+      /* ignore */
+    }
+    return '';
+  }, [slug, url, pageUrl]);
+
   /**
    * WhatsApp/Facebook need server HTML with og:* (SPA has none).
    * ALWAYS use netlify.app /og/news until www DNS serves /og with 200.
    * VITE_SHARE_VIA_SITE=true → www only after that works.
    */
   const previewUrl = useMemo(() => {
-    if (!slug) return pageUrl;
-    const enc = encodeURIComponent(slug);
+    if (!shareSlug) return pageUrl;
+    const enc = encodeURIComponent(shareSlug);
     const viaWww =
       String(import.meta.env.VITE_SHARE_VIA_SITE || '').toLowerCase() === 'true' &&
       siteBase &&
@@ -81,9 +99,9 @@ const ShareButtons = ({ url, title, slug, categorySlug }) => {
       /thegreatindianews\.com$/i.test(
         String(siteBase).replace(/^https?:\/\//i, '').split('/')[0]
       );
-    if (viaWww) return `${siteBase.replace(/\/$/, '')}/og/news/${enc}?v=11`;
-    return `${NETLIFY_OG_HOST}/og/news/${enc}?v=11`;
-  }, [slug, siteBase, pageUrl]);
+    if (viaWww) return `${siteBase.replace(/\/$/, '')}/og/news/${enc}?v=12`;
+    return `${NETLIFY_OG_HOST}/og/news/${enc}?v=12`;
+  }, [shareSlug, siteBase, pageUrl]);
 
   // WhatsApp / Instagram caption: title + link
   const shareText = useMemo(() => {
