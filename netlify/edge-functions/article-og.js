@@ -94,7 +94,7 @@ const buildHtml = ({ title, description, image, pageUrl, shareUrl }) => {
   return `<!DOCTYPE html>
 <html lang="ta"><head>
 <meta charset="utf-8" />
-<!-- og-build: netlify-hardcoded-v14 -->
+<!-- og-build: netlify-hardcoded-v15 -->
 <title>${t}</title>
 <link rel="canonical" href="${article}" />
 <meta name="description" content="${d}" />
@@ -140,6 +140,7 @@ async function loadArticleMeta(slug) {
           pageUrl: a.category?.slug
             ? `${SITE}/${a.category.slug}/${a.slug || slug}`
             : `${SITE}/news/${a.slug || slug}`,
+          canonicalSlug: a.slug || slug,
         };
       }
     }
@@ -161,6 +162,34 @@ async function loadArticleMeta(slug) {
             clean(g.excerpt || g.description || stripHtml(g.content || ''), 200) || FALLBACK_DESC,
           image: toAbsoluteImage(g.image),
           pageUrl: `${SITE}/news/${g.slug || slug}`,
+          canonicalSlug: g.slug || slug,
+        };
+      }
+    }
+  } catch {
+    /* fall through */
+  }
+
+  try {
+    const alRes = await fetch(`${API}/api/albums/slug/${encodeURIComponent(slug)}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (alRes.ok) {
+      const json = await alRes.json();
+      const al = json?.data;
+      if (al?.title) {
+        const cover =
+          al.coverImage ||
+          al.images?.[0]?.webpUrl ||
+          al.images?.[0]?.url ||
+          al.images?.[0]?.thumbnailUrl ||
+          '';
+        return {
+          title: clean(al.title, 110) || FALLBACK_TITLE,
+          description: clean(al.description || al.title, 200) || FALLBACK_DESC,
+          image: toAbsoluteImage(cover),
+          pageUrl: `${SITE}/albums/${al.slug || slug}`,
+          canonicalSlug: al.slug || slug,
         };
       }
     }
@@ -183,8 +212,8 @@ export default async (request, context) => {
   try {
     const meta = await loadArticleMeta(slug);
     if (!meta?.title) return context.next();
-    // Keep crawlers on Netlify OG document when possible
-    const shareUrl = `${OG_HOST}/og/news/${encodeURIComponent(slug)}`;
+    const canon = meta.canonicalSlug || slug;
+    const shareUrl = `${OG_HOST}/og/news/${encodeURIComponent(canon)}`;
 
     return new Response(buildHtml({ ...meta, shareUrl }), {
       status: 200,

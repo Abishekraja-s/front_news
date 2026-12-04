@@ -146,7 +146,7 @@ const AlbumDetail = () => {
             <p className="mt-4 text-slate-700 leading-relaxed whitespace-pre-line">{album.description}</p>
           ) : null}
           <div className="mt-5">
-            <ShareButtons title={album.title} url={shareUrl} />
+            <ShareButtons title={album.title} url={shareUrl} slug={album.slug} />
           </div>
         </header>
 

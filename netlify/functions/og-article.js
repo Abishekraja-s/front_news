@@ -116,7 +116,7 @@ const renderHtml = ({ title, description, image, pageUrl, shareUrl }, { redirect
 <html lang="ta">
 <head>
   <meta charset="utf-8" />
-  <!-- og-build: netlify-hardcoded-v14 -->
+  <!-- og-build: netlify-hardcoded-v15 -->
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${t}</title>
   <link rel="canonical" href="${article}" />
@@ -170,6 +170,7 @@ async function loadMeta(slug) {
           pageUrl: a.category?.slug
             ? `${SITE}/${a.category.slug}/${a.slug || slug}`
             : `${SITE}/news/${a.slug || slug}`,
+          canonicalSlug: a.slug || slug,
         };
       }
     }
@@ -191,6 +192,34 @@ async function loadMeta(slug) {
             clean(g.excerpt || g.description || stripHtml(g.content || ''), 200) || FALLBACK_DESC,
           image: toAbsoluteImage(g.image),
           pageUrl: `${SITE}/news/${g.slug || slug}`,
+          canonicalSlug: g.slug || slug,
+        };
+      }
+    }
+  } catch {
+    /* continue */
+  }
+
+  try {
+    const alRes = await fetch(`${API}/api/albums/slug/${encodeURIComponent(slug)}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (alRes.ok) {
+      const json = await alRes.json();
+      const al = json?.data;
+      if (al?.title) {
+        const cover =
+          al.coverImage ||
+          al.images?.[0]?.webpUrl ||
+          al.images?.[0]?.url ||
+          al.images?.[0]?.thumbnailUrl ||
+          '';
+        return {
+          title: clean(al.title, 110) || FALLBACK_TITLE,
+          description: clean(al.description || al.title, 200) || FALLBACK_DESC,
+          image: toAbsoluteImage(cover),
+          pageUrl: `${SITE}/albums/${al.slug || slug}`,
+          canonicalSlug: al.slug || slug,
         };
       }
     }
@@ -217,9 +246,10 @@ export async function handler(event) {
 
   try {
     const decoded = decodeURIComponent(slug);
-    // og:url = working Netlify share URL (never www while /og is 404, never SPA page)
-    const shareUrl = `${OG_HOST}/og/news/${encodeURIComponent(decoded)}`;
     const meta = await loadMeta(decoded);
+    // Prefer DB canonical slug in og:url (fixes Tanglish near-miss shares)
+    const canon = meta?.canonicalSlug || decoded;
+    const shareUrl = `${OG_HOST}/og/news/${encodeURIComponent(canon)}`;
     // Always HTTP 200 — WhatsApp ignores og:* on 404 and shows raw URL only.
     if (!meta) {
       return {

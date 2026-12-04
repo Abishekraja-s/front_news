@@ -77,6 +77,7 @@ const ShareButtons = ({ url, title, slug, categorySlug }) => {
         return decodeURIComponent(parts[2]);
       }
       if (parts[0] === 'news' && parts[1]) return decodeURIComponent(parts[1]);
+      if (parts[0] === 'albums' && parts[1]) return decodeURIComponent(parts[1]);
       if (parts.length >= 2) return decodeURIComponent(parts[parts.length - 1]);
     } catch {
       /* ignore */
@@ -99,8 +100,8 @@ const ShareButtons = ({ url, title, slug, categorySlug }) => {
       /thegreatindianews\.com$/i.test(
         String(siteBase).replace(/^https?:\/\//i, '').split('/')[0]
       );
-    if (viaWww) return `${siteBase.replace(/\/$/, '')}/og/news/${enc}?v=14`;
-    return `${NETLIFY_OG_HOST}/og/news/${enc}?v=14`;
+    if (viaWww) return `${siteBase.replace(/\/$/, '')}/og/news/${enc}?v=15`;
+    return `${NETLIFY_OG_HOST}/og/news/${enc}?v=15`;
   }, [shareSlug, siteBase, pageUrl]);
 
   // WhatsApp / Instagram caption: title + link
