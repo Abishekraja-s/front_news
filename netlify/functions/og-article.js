@@ -116,7 +116,7 @@ const renderHtml = ({ title, description, image, pageUrl, shareUrl }, { redirect
 <html lang="ta">
 <head>
   <meta charset="utf-8" />
-  <!-- og-build: netlify-hardcoded-v12 -->
+  <!-- og-build: netlify-hardcoded-v13 -->
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${t}</title>
   <link rel="canonical" href="${article}" />
@@ -201,9 +201,6 @@ async function loadMeta(slug) {
   return null;
 }
 
-const BOT_RE =
-  /whatsapp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|bot|crawler|spider|preview/i;
-
 export async function handler(event) {
   const slug =
     event.queryStringParameters?.slug ||
@@ -217,9 +214,6 @@ export async function handler(event) {
       body: 'Missing article slug',
     };
   }
-
-  const ua = event.headers?.['user-agent'] || event.headers?.['User-Agent'] || '';
-  const isBot = BOT_RE.test(ua);
 
   try {
     const decoded = decodeURIComponent(slug);
@@ -250,8 +244,10 @@ export async function handler(event) {
         // Short cache so WhatsApp can pick up image/title fixes quickly
         'cache-control': 'public, max-age=60, must-revalidate',
       },
-      // Bots: no redirect so they read og:* fully. Humans: soft redirect to article.
-      body: renderHtml({ ...meta, shareUrl }, { redirect: !isBot }),
+      // NEVER meta-refresh redirect — WhatsApp Web uses a browser UA and follows
+      // refresh to www (Hostinger SPA has no og:*) → preview shows raw URL only.
+      // Humans can click "Continue to article".
+      body: renderHtml({ ...meta, shareUrl }, { redirect: false }),
     };
   } catch (err) {
     return {

@@ -94,7 +94,7 @@ const buildHtml = ({ title, description, image, pageUrl, shareUrl }) => {
   return `<!DOCTYPE html>
 <html lang="ta"><head>
 <meta charset="utf-8" />
-<!-- og-build: netlify-hardcoded-v12 -->
+<!-- og-build: netlify-hardcoded-v13 -->
 <title>${t}</title>
 <link rel="canonical" href="${article}" />
 <meta name="description" content="${d}" />

@@ -143,26 +143,36 @@ export async function handler(event) {
       result = null;
     }
 
-    // 2) Render proxy (different IP + sharp WebP→JPEG) when blocked or WebP
-    if (!result || result.contentType === 'image/webp') {
+    // 2) Render proxy (different IP + sharp → JPEG) when blocked / WebP / PNG
+    //    WhatsApp drops previews when URL ends in .jpg but body is PNG/WebP.
+    const needsJpeg =
+      !result ||
+      result.contentType === 'image/webp' ||
+      result.contentType === 'image/png';
+    if (needsJpeg) {
       try {
         const viaRender = `${RENDER_IMG_PROXY}?url=${encodeURIComponent(sourceUrl)}`;
-        result = await fetchBuffer(viaRender, {
-          Accept: 'image/jpeg,image/png,image/*',
+        const converted = await fetchBuffer(viaRender, {
+          Accept: 'image/jpeg,image/*',
           'User-Agent': 'GreatIndiaNews-OG/1.0',
         });
+        if (converted.contentType === 'image/jpeg' || detectImageType(converted.buf) === 'image/jpeg') {
+          result = { buf: converted.buf, contentType: 'image/jpeg' };
+        } else if (!result) {
+          result = converted;
+        }
       } catch {
         /* keep prior / fall through */
       }
     }
 
-    if (result && result.contentType.startsWith('image/') && result.contentType !== 'image/webp') {
-      return okImage(result.buf, detectImageType(result.buf) || result.contentType);
+    if (result && detectImageType(result.buf) === 'image/jpeg') {
+      return okImage(result.buf, 'image/jpeg');
     }
 
-    if (result && result.contentType === 'image/webp') {
-      // Still better than blank if convert failed
-      return okImage(result.buf, 'image/webp');
+    if (result && result.contentType.startsWith('image/')) {
+      // Last resort non-JPEG (better than blank)
+      return okImage(result.buf, detectImageType(result.buf) || result.contentType);
     }
 
     // 3) Site default — WhatsApp always gets a thumbnail
