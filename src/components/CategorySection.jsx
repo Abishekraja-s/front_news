@@ -59,7 +59,12 @@ const HEADER_ICONS = {
 const shortDate = (date) => {
   if (!date) return '';
   try {
-    return new Date(date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+    // e.g. 02 December 2026
+    return new Date(date).toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric',
+    });
   } catch {
     return '';
   }
@@ -193,7 +198,6 @@ const LayoutCarousel = ({ articles, accent = 'brand' }) => {
           : 'bg-brand-700';
 
   const renderCard = (a) => {
-    const dateLabel = shortDate(a.publishedAt);
     const label = catName(a);
     return (
       <Link
@@ -217,9 +221,6 @@ const LayoutCarousel = ({ articles, accent = 'brand' }) => {
               <span className={`rounded-md ${badgeTone} px-2 py-0.5 text-[10px] font-bold text-white`}>
                 {label}
               </span>
-            ) : null}
-            {dateLabel ? (
-              <span className="text-[10px] font-semibold text-slate-400">{dateLabel}</span>
             ) : null}
           </div>
           <h3
@@ -629,7 +630,7 @@ const LayoutEditorial = ({ articles }) => (
           </div>
           <div className={`sm:col-span-7 p-4 sm:p-5 flex flex-col justify-center ${reverse ? 'sm:order-1' : ''}`}>
             {a.publishedAt ? (
-              <p className="text-[10px] font-semibold text-brand-700 mb-1">{shortDate(a.publishedAt)} · {timeAgo(a.publishedAt)}</p>
+              <p className="text-[10px] font-semibold text-brand-700 mb-1">{shortDate(a.publishedAt)}</p>
             ) : null}
             <h3 className="text-base sm:text-lg font-bold font-tamil text-slate-900 line-clamp-3 group-hover:text-brand-800 leading-snug">
               {a.title}

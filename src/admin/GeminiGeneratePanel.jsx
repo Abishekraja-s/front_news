@@ -44,6 +44,8 @@ const GeminiGeneratePanel = ({
   const [preview, setPreview] = useState(null);
   const [meta, setMeta] = useState(null);
   const [approved, setApproved] = useState(false);
+  /** Editable preview stays closed by default — open via one button */
+  const [previewOpen, setPreviewOpen] = useState(false);
   const inFlightRef = useRef(false);
   const lastApplyModeRef = useRef('full');
 
@@ -100,6 +102,8 @@ const GeminiGeneratePanel = ({
       const previewData = { ...emptyPreview, ...data.data };
       setPreview(previewData);
       setMeta(data.meta);
+      // Keep editable preview collapsed; user opens with "View preview"
+      setPreviewOpen(false);
       if (mode === 'article' && onApplied) {
         onApplied(previewData, applyMode);
         toast.success(
@@ -250,15 +254,28 @@ const GeminiGeneratePanel = ({
         )}
       </div>
 
-      {loading && !preview && (
-        <div className="admin-card animate-pulse space-y-3">
-          <div className="h-4 bg-slate-200 rounded w-1/3" />
-          <div className="h-20 bg-slate-100 rounded" />
-          <div className="h-20 bg-slate-100 rounded" />
-        </div>
+      {preview && !previewOpen && (
+        <button
+          type="button"
+          onClick={() => setPreviewOpen(true)}
+          className="w-full flex items-center justify-between gap-3 rounded-xl border border-teal-200 bg-white px-4 py-3 text-left shadow-sm hover:bg-teal-50/60 transition"
+        >
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold text-slate-900">
+              View editable preview
+            </span>
+            <span className="block text-xs text-slate-500 mt-0.5 truncate">
+              {preview.metaTitle || preview.h1 || 'Gemini result ready'}
+              {preview.scorePreview?.score != null ? ` · Score ${preview.scorePreview.score}` : ''}
+            </span>
+          </span>
+          <span className="shrink-0 text-xs font-semibold text-teal-800 bg-teal-100 px-3 py-1.5 rounded-lg">
+            Click to view
+          </span>
+        </button>
       )}
 
-      {preview && (
+      {preview && previewOpen && (
         <div className="admin-card space-y-4 border-teal-100">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2">
@@ -275,6 +292,13 @@ const GeminiGeneratePanel = ({
               )}
             </div>
             <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="btn-secondary text-xs py-1.5 px-3"
+                onClick={() => setPreviewOpen(false)}
+              >
+                Hide
+              </button>
               <button type="button" className="btn-secondary text-xs py-1.5 px-3" disabled={loading} onClick={() => runGenerate(true)}>
                 Regenerate
               </button>

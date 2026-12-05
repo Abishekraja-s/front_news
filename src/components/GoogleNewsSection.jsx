@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { googleNewsService } from '../services/articleService';
 import NewsImage from './NewsImage';
 import { getGoogleNewsExcerpt } from '../utils/text';
-import { formatDateTime } from '../utils/helpers';
+import ArticleMetaByline from './ArticleMetaByline';
 
 const NEWS_RED = '#E50914';
 
@@ -403,15 +403,13 @@ const FeaturedCard = ({ item }) => {
         {excerpt ? (
           <p className="mt-2 text-sm text-slate-600 line-clamp-2 leading-relaxed">{excerpt}</p>
         ) : null}
-        <div className="mt-auto pt-3 flex flex-wrap items-center gap-2 text-[11px] sm:text-xs text-slate-500">
-          <span className="font-semibold text-slate-700">{item.sourceName || 'Source'}</span>
-          {item.publishedAt ? (
-            <>
-              <span className="text-slate-300">•</span>
-              <time dateTime={item.publishedAt}>{formatDateTime(item.publishedAt)}</time>
-            </>
-          ) : null}
-        </div>
+        <ArticleMetaByline
+          compact
+          className="mt-auto pt-3"
+          authorName={item.sourceName || 'Source'}
+          authorLabel="ஆதாரம்"
+          publishedAt={item.publishedAt}
+        />
       </div>
     </Link>
   );
@@ -447,17 +445,13 @@ const SideNewsRow = ({ item, index }) => {
         >
           {item.title}
         </h4>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] sm:text-[11px] text-slate-500">
-          <span className="font-semibold text-slate-600 truncate max-w-[9rem]">{item.sourceName || 'Source'}</span>
-          {item.publishedAt ? (
-            <>
-              <span className="text-slate-300">|</span>
-              <time dateTime={item.publishedAt} className="shrink-0">
-                {formatDateTime(item.publishedAt)}
-              </time>
-            </>
-          ) : null}
-        </div>
+        <ArticleMetaByline
+          compact
+          className="mt-1.5"
+          authorName={item.sourceName || 'Source'}
+          authorLabel="ஆதாரம்"
+          publishedAt={item.publishedAt}
+        />
       </div>
 
       <span

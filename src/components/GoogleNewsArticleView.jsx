@@ -1,12 +1,12 @@
 import { Link } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
-import { formatDateTime } from '../utils/helpers';
 import { buildGoogleNewsSocialMeta } from '../utils/seo';
 import { cleanGoogleNewsContent, toArticleParagraphs, truncateExcerpt } from '../utils/text';
 import NewsImage from './NewsImage';
 import GoogleNewsCard from './GoogleNewsCard';
 import ShareButtons from './ShareButtons';
 import MustPicksLists from './MustPicksLists';
+import ArticleMetaByline from './ArticleMetaByline';
 
 const GoogleNewsArticleView = ({ item, related = [] }) => {
   const title = item.title || '';
@@ -72,11 +72,11 @@ const GoogleNewsArticleView = ({ item, related = [] }) => {
           {title}
         </h1>
 
-        <div className="flex flex-wrap items-center gap-3 text-sm text-gray-500 mb-6 pb-4 border-b">
-          {item.sourceName && <span className="font-medium text-gray-700">{item.sourceName}</span>}
-          <span>•</span>
-          <time dateTime={item.publishedAt}>{formatDateTime(item.publishedAt)}</time>
-        </div>
+        <ArticleMetaByline
+          authorName={item.sourceName}
+          authorLabel="ஆதாரம்"
+          publishedAt={item.publishedAt}
+        />
 
         {hasImage && (
           <figure className="mb-8">

@@ -5,9 +5,9 @@ import { getArticlePath } from '../utils/articlePaths';
 const formatDate = (d) => {
   if (!d) return '';
   try {
-    return new Date(d).toLocaleDateString('en-IN', {
-      day: 'numeric',
-      month: 'short',
+    return new Date(d).toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'long',
       year: 'numeric',
     });
   } catch {

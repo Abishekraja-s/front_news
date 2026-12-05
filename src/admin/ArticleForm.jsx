@@ -149,21 +149,122 @@ const isWeakSlug = (slug = '') =>
   /^news-[a-z0-9]+$/i.test(slug) ||
   /^[\s.\-_:!|0-9]+$/u.test(slug);
 
-const buildArticleContentFallback = (preview = {}) => {
-  if (preview.content?.trim()) return preview.content;
-  const parts = [];
-  if (preview.directAnswer) parts.push(`<p><strong>${preview.directAnswer}</strong></p>`);
-  if (preview.aiSummary) parts.push(`<p>${preview.aiSummary}</p>`);
-  (preview.headings || []).forEach((heading) => {
-    parts.push(`<h2>${heading}</h2><p></p>`);
+const escapeHtmlLite = (s = '') =>
+  String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+const plainTextLen = (html = '') =>
+  String(html || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim().length;
+
+const justifyQuillHtml = (html = '') =>
+  String(html || '').replace(/<p(\s[^>]*)?>/gi, (full, attrs = '') => {
+    const a = attrs || '';
+    if (/ql-align-/i.test(a)) return full;
+    if (/class\s*=/i.test(a)) {
+      return full.replace(/class\s*=\s*(["'])([^"']*)\1/i, (_m, q, cls) => `class=${q}${cls} ql-align-justify${q}`);
+    }
+    return '<p class="ql-align-justify">';
   });
-  (preview.faqs || []).forEach((faq) => {
-    if (faq?.question && faq?.answer) {
-      parts.push(`<h3>${faq.question}</h3><p>${faq.answer}</p>`);
+
+/** Aggregate Gemini fields into a full justified article body when content is short. */
+const buildArticleContentFallback = (preview = {}) => {
+  const content = String(preview.content || '').trim();
+  const headings = Array.isArray(preview.headings) ? preview.headings.filter(Boolean) : [];
+  const faqs = Array.isArray(preview.faqs)
+    ? preview.faqs.filter((f) => f?.question && f?.answer)
+    : [];
+  const entities = Array.isArray(preview.entities) ? preview.entities.filter(Boolean) : [];
+  const hasStructure = /<h2|<h3|<ul|<ol/i.test(content);
+
+  if (content && plainTextLen(content) >= 1400 && hasStructure) {
+    return justifyQuillHtml(content);
+  }
+
+  const parts = [];
+  if (preview.directAnswer) {
+    parts.push(
+      `<p class="ql-align-justify"><strong>${escapeHtmlLite(preview.directAnswer)}</strong></p>`
+    );
+  }
+  if (content) {
+    parts.push(justifyQuillHtml(content));
+  } else if (preview.aiSummary) {
+    parts.push(`<p class="ql-align-justify">${escapeHtmlLite(preview.aiSummary)}</p>`);
+  }
+
+  const usedFaq = new Set();
+  headings.forEach((heading, idx) => {
+    parts.push(`<h2>${escapeHtmlLite(heading)}</h2>`);
+    const matchIdx = faqs.findIndex(
+      (f, i) =>
+        !usedFaq.has(i) &&
+        (String(f.question).includes(String(heading).slice(0, 10)) ||
+          String(heading).includes(String(f.question).slice(0, 10)))
+    );
+    const faqIdx = matchIdx >= 0 ? matchIdx : faqs[idx] && !usedFaq.has(idx) ? idx : -1;
+    if (faqIdx >= 0) {
+      usedFaq.add(faqIdx);
+      parts.push(`<p class="ql-align-justify">${escapeHtmlLite(faqs[faqIdx].answer)}</p>`);
     }
   });
-  return parts.join('\n');
+
+  faqs.forEach((f, i) => {
+    if (usedFaq.has(i)) return;
+    parts.push(`<h2>${escapeHtmlLite(f.question)}</h2>`);
+    parts.push(`<p class="ql-align-justify">${escapeHtmlLite(f.answer)}</p>`);
+  });
+
+  if (entities.length) {
+    parts.push('<h2>முக்கிய அம்சங்கள்</h2>');
+    parts.push(
+      `<ul>${entities
+        .slice(0, 8)
+        .map((e) => `<li>${escapeHtmlLite(e)}</li>`)
+        .join('')}</ul>`
+    );
+  }
+
+  return parts.filter(Boolean).join('\n');
 };
+
+/** Normalize Gemini / API FAQ shapes into { question, answer }[] */
+const normalizeFaqs = (raw) => {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((f) => {
+      if (!f || typeof f !== 'object') return null;
+      const question = String(f.question || f.q || f.Question || '').trim();
+      const answer = String(f.answer || f.a || f.Answer || '').trim();
+      if (!question || !answer) return null;
+      return { question, answer };
+    })
+    .filter(Boolean);
+};
+
+const listToLines = (arr) =>
+  (Array.isArray(arr) ? arr : [])
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .join('\n');
+
+const listToCsv = (arr) =>
+  (Array.isArray(arr) ? arr : [])
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .join(', ');
+
+/** Split textarea/CSV lists (newlines or commas) */
+const splitListField = (value) =>
+  String(value || '')
+    .split(/[\n,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 
 /** applyMode: 'full' | 'seoAeo' — seoAeo keeps title, excerpt, content, slug unchanged */
 const applyGeminiPreviewToForm = (preview, prev, applyMode = 'full') => {
@@ -175,21 +276,48 @@ const applyGeminiPreviewToForm = (preview, prev, applyMode = 'full') => {
     ? preview.tags
     : [preview.focusKeyword, ...(preview.secondaryKeywords || [])].filter(Boolean);
 
+  const nextFaqs = normalizeFaqs(preview.faqs);
+  const nextHeadings = Array.isArray(preview.headings)
+    ? preview.headings.map((h) => String(h || '').trim()).filter(Boolean)
+    : [];
+  const nextEntities = Array.isArray(preview.entities)
+    ? preview.entities.map((e) => String(e || '').trim()).filter(Boolean)
+    : [];
+  const nextSecondary = Array.isArray(preview.secondaryKeywords)
+    ? preview.secondaryKeywords.map((s) => String(s || '').trim()).filter(Boolean)
+    : [];
+
+  // Replace AEO/GEO from Gemini whenever values are present (full refresh on generate)
   const seoAeoFields = {
-    seoTitle: preview.metaTitle || prev.seoTitle,
-    metaDescription: preview.metaDescription || prev.metaDescription,
-    focusKeyword: preview.focusKeyword || prev.focusKeyword,
-    secondaryKeywords: (preview.secondaryKeywords || []).join(', '),
+    seoTitle: preview.metaTitle != null && String(preview.metaTitle).trim()
+      ? String(preview.metaTitle).trim()
+      : prev.seoTitle,
+    metaDescription:
+      preview.metaDescription != null && String(preview.metaDescription).trim()
+        ? String(preview.metaDescription).trim()
+        : prev.metaDescription,
+    focusKeyword:
+      preview.focusKeyword != null && String(preview.focusKeyword).trim()
+        ? String(preview.focusKeyword).trim()
+        : prev.focusKeyword,
+    secondaryKeywords: nextSecondary.length ? listToCsv(nextSecondary) : prev.secondaryKeywords,
     canonicalUrl: preview.canonicalSuggestion || prev.canonicalUrl,
-    ogTitle,
-    ogDescription,
+    ogTitle: ogTitle || prev.ogTitle,
+    ogDescription: ogDescription || prev.ogDescription,
     twitterTitle: preview.twitterTitle || ogTitle || prev.twitterTitle,
     twitterDescription: preview.twitterDescription || ogDescription || prev.twitterDescription,
-    directAnswer: preview.directAnswer || prev.directAnswer,
-    aiSummary: preview.aiSummary || prev.aiSummary,
-    entities: (preview.entities || []).join(', '),
-    aeoHeadings: (preview.headings || []).join(', '),
-    faqs: preview.faqs?.length ? preview.faqs : prev.faqs,
+    directAnswer:
+      preview.directAnswer != null && String(preview.directAnswer).trim()
+        ? String(preview.directAnswer).trim()
+        : prev.directAnswer,
+    aiSummary:
+      preview.aiSummary != null && String(preview.aiSummary).trim()
+        ? String(preview.aiSummary).trim()
+        : prev.aiSummary,
+    entities: nextEntities.length ? listToCsv(nextEntities) : prev.entities,
+    // One heading per line so Tamil questions stay readable
+    aeoHeadings: nextHeadings.length ? listToLines(nextHeadings) : prev.aeoHeadings,
+    faqs: nextFaqs.length ? nextFaqs : prev.faqs,
     robots: preview.robots || prev.robots,
     customJsonLd: jsonLdStr,
   };
@@ -198,14 +326,16 @@ const applyGeminiPreviewToForm = (preview, prev, applyMode = 'full') => {
     return { ...prev, ...seoAeoFields };
   }
 
+  const nextSlug =
+    preview.slugSuggestion || slugFromPath(preview.canonicalSuggestion) || prev.slug;
   return {
     ...prev,
     ...seoAeoFields,
     title: preview.h1 || prev.title,
-    slug: preview.slugSuggestion || slugFromPath(preview.canonicalSuggestion) || prev.slug,
+    slug: nextSlug,
     excerpt: preview.excerpt || preview.metaDescription || prev.excerpt,
     content: buildArticleContentFallback(preview) || prev.content,
-    tags: tagsArr.length ? tagsArr.join(', ') : prev.tags,
+    tags: tagsArr.length ? listToCsv(tagsArr) : prev.tags,
   };
 };
 
@@ -224,6 +354,9 @@ const ArticleForm = () => {
   const [authors, setAuthors] = useState([]);
   const [mustReadOptions, setMustReadOptions] = useState([]);
   const mustReadListRef = useRef(null);
+  /** Title last used for slug auto-gen — skip re-fetch until title changes */
+  const lastSlugTitleRef = useRef('');
+  const [slugSuggesting, setSlugSuggesting] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const scrollMustRead = useCallback((dir) => {
@@ -359,9 +492,9 @@ const ArticleForm = () => {
           twitterImage: a.twitterImage || '',
           directAnswer: a.directAnswer || '',
           aiSummary: a.aiSummary || '',
-          entities: (a.entities || []).join(', '),
-          aeoHeadings: (a.aeoHeadings || []).join(', '),
-          faqs: a.faqs || [],
+          entities: listToCsv(a.entities || []),
+          aeoHeadings: listToLines(a.aeoHeadings || []),
+          faqs: normalizeFaqs(a.faqs || []),
           robots: a.robots || 'index,follow',
           customJsonLd: a.customJsonLd || '',
           isFeatured: a.isFeatured || false,
@@ -407,11 +540,14 @@ const ArticleForm = () => {
           ogDescription: loaded.ogDescription || seo.metaDescription,
           entities: loaded.entities?.trim()
             ? loaded.entities
-            : aeoSeed.entities.join(', '),
+            : listToCsv(aeoSeed.entities),
           aeoHeadings: loaded.aeoHeadings?.trim()
             ? loaded.aeoHeadings
-            : aeoSeed.aeoHeadings.join(', '),
+            : listToLines(aeoSeed.aeoHeadings),
         });
+        // Skip auto slug on load unless Tamil title + missing/weak slug
+        lastSlugTitleRef.current =
+          hasTamilScript(loaded.title) && isWeakSlug(loaded.slug) ? '' : loaded.title.trim();
         // Keep previously linked articles visible even if they fall outside last-30 list
         const linkedDocs = linked.filter((m) => m && m._id && m.title);
         if (linkedDocs.length) {
@@ -424,6 +560,38 @@ const ArticleForm = () => {
       });
     }
   }, [id, isEdit, isAuthor, navigate]);
+
+  // Tamil titles: translate → English slug via API (debounced). English titles stay sync in handleChange.
+  useEffect(() => {
+    const title = form.title?.trim() || '';
+    if (!title || title === lastSlugTitleRef.current) return;
+    if (!hasTamilScript(title)) return;
+
+    let cancelled = false;
+    setSlugSuggesting(true);
+    const timer = setTimeout(async () => {
+      try {
+        const { data } = await articleService.suggestSlug(title, id || undefined);
+        const slug = data?.data?.slug;
+        if (!cancelled && slug) {
+          lastSlugTitleRef.current = title;
+          setForm((prev) =>
+            prev.title.trim() === title ? { ...prev, slug } : prev
+          );
+        }
+      } catch {
+        /* keep previous slug */
+      } finally {
+        if (!cancelled) setSlugSuggesting(false);
+      }
+    }, 500);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      setSlugSuggesting(false);
+    };
+  }, [form.title, id]);
 
   const quillRef = useRef(null);
 
@@ -547,12 +715,12 @@ const ArticleForm = () => {
     setForm((prev) => {
       if (name === 'title') {
         const nextSlug = slugFromTitle(value);
-        return {
-          ...prev,
-          title: value,
-          // English title → update slug; Tamil title → keep existing English slug
-          slug: nextSlug || prev.slug,
-        };
+        if (nextSlug) {
+          lastSlugTitleRef.current = String(value || '').trim();
+          return { ...prev, title: value, slug: nextSlug };
+        }
+        // Tamil title → keep slug until debounced API suggest fills English slug
+        return { ...prev, title: value, slug: prev.slug };
       }
       return {
         ...prev,
@@ -622,9 +790,9 @@ const ArticleForm = () => {
         .split(',')
         .map((t) => t.trim())
         .filter(Boolean),
-      entities: (form.entities || '').split(',').map((t) => t.trim()).filter(Boolean),
-      aeoHeadings: (form.aeoHeadings || '').split(',').map((t) => t.trim()).filter(Boolean),
-      faqs: (form.faqs || []).filter((f) => f.question && f.answer),
+      entities: splitListField(form.entities),
+      aeoHeadings: splitListField(form.aeoHeadings),
+      faqs: normalizeFaqs(form.faqs),
       category: form.category || undefined,
       district: form.district || undefined,
       // disabled <select> is not submitted — force AUTHOR byline from linked account
@@ -731,9 +899,9 @@ const ArticleForm = () => {
             // AEO / GEO
             directAnswer: a.directAnswer != null ? a.directAnswer : p.directAnswer,
             aiSummary: a.aiSummary != null ? a.aiSummary : p.aiSummary,
-            entities: Array.isArray(a.entities) ? a.entities.join(', ') : p.entities,
-            aeoHeadings: Array.isArray(a.aeoHeadings) ? a.aeoHeadings.join(', ') : p.aeoHeadings,
-            faqs: Array.isArray(a.faqs) ? a.faqs : p.faqs,
+            entities: Array.isArray(a.entities) ? listToCsv(a.entities) : p.entities,
+            aeoHeadings: Array.isArray(a.aeoHeadings) ? listToLines(a.aeoHeadings) : p.aeoHeadings,
+            faqs: Array.isArray(a.faqs) ? normalizeFaqs(a.faqs) : p.faqs,
             // SEO from API (may be empty — we auto-fill next)
             seoTitle: a.seoTitle != null ? a.seoTitle : p.seoTitle,
             metaDescription: a.metaDescription != null ? a.metaDescription : p.metaDescription,
@@ -750,6 +918,8 @@ const ArticleForm = () => {
             imageAlt: a.imageAlt != null ? a.imageAlt : p.imageAlt,
             imageCaption: a.imageCaption != null ? a.imageCaption : p.imageCaption,
           };
+          // Keep existing English slug; don't re-suggest from new Tamil title
+          lastSlugTitleRef.current = String(next.title || '').trim();
           // Always refresh site URL + proper keywords after Tamil convert
           return applyAutoSeoFields(next, { force: true });
         });
@@ -824,11 +994,11 @@ const ArticleForm = () => {
                   readOnly
                   disabled
                   className="admin-input bg-slate-50 text-slate-600 cursor-not-allowed"
-                  placeholder="Auto from title"
+                  placeholder={slugSuggesting ? 'Generating English slug…' : 'Auto from title'}
                   title="Slug is generated automatically from the title"
                 />
                   <p className="text-[11px] text-slate-500 mt-1">
-                    English-only slug (auto from English title). Tamil title keeps the existing English slug — no Tanglish.
+                    English-only slug (auto from title). Tamil titles are translated to English first — no Tanglish.
                   </p>
               </div>
               <div>
@@ -871,10 +1041,120 @@ const ArticleForm = () => {
 
                 <div className="admin-card space-y-3">
                   <h3 className="font-semibold text-slate-900">AEO / GEO fields</h3>
-                  <textarea name="directAnswer" value={form.directAnswer} onChange={handleChange} rows={2} className="admin-input" placeholder="Direct answer (AEO)" />
-                  <textarea name="aiSummary" value={form.aiSummary} onChange={handleChange} rows={2} className="admin-input" placeholder="AI summary (GEO)" />
-                  <input name="entities" value={form.entities} onChange={handleChange} className="admin-input" placeholder="Entities (auto from RSS title)" />
-                  <input name="aeoHeadings" value={form.aeoHeadings} onChange={handleChange} className="admin-input" placeholder="Question headings (auto from title)" />
+                  <div>
+                    <label className={labelClass}>Direct answer (AEO)</label>
+                    <textarea
+                      name="directAnswer"
+                      value={form.directAnswer}
+                      onChange={handleChange}
+                      rows={4}
+                      className="admin-input"
+                      placeholder="Direct answer (AEO)"
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>AI summary (GEO)</label>
+                    <textarea
+                      name="aiSummary"
+                      value={form.aiSummary}
+                      onChange={handleChange}
+                      rows={4}
+                      className="admin-input"
+                      placeholder="AI summary (GEO)"
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Entities</label>
+                    <input
+                      name="entities"
+                      value={form.entities}
+                      onChange={handleChange}
+                      className="admin-input"
+                      placeholder="Comma-separated entities"
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Question headings</label>
+                    <textarea
+                      name="aeoHeadings"
+                      value={form.aeoHeadings}
+                      onChange={handleChange}
+                      rows={4}
+                      className="admin-input"
+                      placeholder={'One question heading per line\nஎ.கா. முதல் கேள்வி?\nஇரண்டாவது கேள்வி?'}
+                    />
+                    <p className="text-[11px] text-slate-500 mt-1">One heading per line (from Gemini).</p>
+                  </div>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className={labelClass + ' !mb-0'}>FAQs</label>
+                      <button
+                        type="button"
+                        className="text-xs font-medium text-brand-700 hover:underline"
+                        onClick={() =>
+                          setForm((p) => ({
+                            ...p,
+                            faqs: [...(p.faqs || []), { question: '', answer: '' }],
+                          }))
+                        }
+                      >
+                        + Add FAQ
+                      </button>
+                    </div>
+                    {(form.faqs || []).length === 0 ? (
+                      <p className="text-xs text-slate-400">
+                        No FAQs yet — Generate with Gemini to fill Q&amp;A pairs.
+                      </p>
+                    ) : (
+                      (form.faqs || []).map((f, i) => (
+                        <div
+                          key={`faq-${i}`}
+                          className="rounded-lg border border-slate-200 bg-slate-50/80 p-2.5 space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="text-[11px] font-medium text-slate-500">FAQ {i + 1}</span>
+                            <button
+                              type="button"
+                              className="text-[11px] text-rose-600 hover:underline"
+                              onClick={() =>
+                                setForm((p) => ({
+                                  ...p,
+                                  faqs: (p.faqs || []).filter((_, idx) => idx !== i),
+                                }))
+                              }
+                            >
+                              Remove
+                            </button>
+                          </div>
+                          <input
+                            value={f.question || ''}
+                            onChange={(e) =>
+                              setForm((p) => {
+                                const faqs = [...(p.faqs || [])];
+                                faqs[i] = { ...faqs[i], question: e.target.value };
+                                return { ...p, faqs };
+                              })
+                            }
+                            className="admin-input"
+                            placeholder="Question"
+                          />
+                          <textarea
+                            value={f.answer || ''}
+                            onChange={(e) =>
+                              setForm((p) => {
+                                const faqs = [...(p.faqs || [])];
+                                faqs[i] = { ...faqs[i], answer: e.target.value };
+                                return { ...p, faqs };
+                              })
+                            }
+                            rows={3}
+                            className="admin-input"
+                            placeholder="Answer"
+                          />
+                        </div>
+                      ))
+                    )}
+                  </div>
                 </div>
               </>
             )}

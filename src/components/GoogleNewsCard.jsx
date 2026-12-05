@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import NewsImage from './NewsImage';
 import { getGoogleNewsExcerpt } from '../utils/text';
-import { formatDateTime } from '../utils/helpers';
+import ArticleMetaByline from './ArticleMetaByline';
 
 const GoogleNewsCard = ({ item }) => {
   if (!item) return null;
@@ -55,14 +55,13 @@ const GoogleNewsCard = ({ item }) => {
           {title}
         </h3>
         <p className="text-xs text-slate-500 mt-1.5 line-clamp-3 leading-relaxed flex-1">{description}</p>
-        <div className="flex items-center justify-between mt-3 text-[11px] text-slate-400 gap-2">
-          <span className="truncate">{item.sourceName || 'Source'}</span>
-          {item.publishedAt && (
-            <time dateTime={item.publishedAt} className="shrink-0 whitespace-nowrap">
-              {formatDateTime(item.publishedAt)}
-            </time>
-          )}
-        </div>
+        <ArticleMetaByline
+          compact
+          className="mt-3"
+          authorName={item.sourceName || 'Source'}
+          authorLabel="ஆதாரம்"
+          publishedAt={item.publishedAt}
+        />
         <span className="inline-block mt-3 text-xs font-semibold text-brand-700 group-hover:underline">Read More →</span>
       </div>
     </Link>

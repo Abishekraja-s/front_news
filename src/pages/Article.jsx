@@ -4,7 +4,7 @@ import { Helmet } from 'react-helmet-async';
 import { articleService, googleNewsService } from '../services/articleService';
 import { sanitizeHtml, generateArticleJsonLd } from '../utils/sanitize';
 import GoogleNewsArticleView from '../components/GoogleNewsArticleView';
-import { formatDateTime } from '../utils/helpers';
+import ArticleMetaByline from '../components/ArticleMetaByline';
 import { buildArticleSocialMeta } from '../utils/seo';
 import { getArticlePath } from '../utils/articlePaths';
 import NewsImage from '../components/NewsImage';
@@ -195,15 +195,11 @@ const Article = () => {
           {article.title}
         </h1>
 
-        <div className="flex flex-wrap items-center gap-3 text-sm text-gray-500 mb-6 pb-4 border-b">
-          {article.author && (
-            <Link to={`/author/${article.author.slug}`} className="font-medium text-gray-700 hover:text-brand-600">
-              {article.author.name}
-            </Link>
-          )}
-          <span>•</span>
-          <time dateTime={article.publishedAt}>{formatDateTime(article.publishedAt)}</time>
-        </div>
+        <ArticleMetaByline
+          authorName={article.author?.name}
+          authorSlug={article.author?.slug}
+          publishedAt={article.publishedAt}
+        />
 
         <Advertisement position="article_top" className="mb-6" />
         <AdSenseSlot

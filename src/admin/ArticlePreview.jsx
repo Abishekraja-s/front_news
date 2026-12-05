@@ -3,10 +3,10 @@ import { Link, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { articleService } from '../services/articleService';
 import { sanitizeHtml } from '../utils/sanitize';
-import { formatDateTime } from '../utils/helpers';
 import NewsImage from '../components/NewsImage';
 import ArticleAudioReader from '../components/ArticleAudioReader';
 import ArticleSocialLinks from '../components/ArticleSocialLinks';
+import ArticleMetaByline from '../components/ArticleMetaByline';
 import { StatusBadge } from './AdminPageHeader';
 import Loading from '../components/Loading';
 import { getArticlePath } from '../utils/articlePaths';
@@ -97,15 +97,11 @@ const ArticlePreview = () => {
           {article.title}
         </h2>
 
-        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-500 mb-5 pb-4 border-b border-slate-100">
-          {article.author?.name && <span className="font-medium text-slate-700">{article.author.name}</span>}
-          {article.publishedAt && (
-            <>
-              <span>•</span>
-              <time>{formatDateTime(article.publishedAt)}</time>
-            </>
-          )}
-        </div>
+        <ArticleMetaByline
+          authorName={article.author?.name}
+          authorSlug={article.author?.slug}
+          publishedAt={article.publishedAt}
+        />
 
         {article.excerpt && (
           <p className="text-slate-600 text-base mb-5 leading-relaxed">{article.excerpt}</p>
