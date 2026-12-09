@@ -102,7 +102,12 @@ const toBase64Url = (s) => {
 const rewriteToOgHost = (img = '') =>
   String(img).replace(/https?:\/\/(www\.)?thegreatindianews\.com/gi, OG_HOST);
 
-/** Third-party → netlify.app /og/img/<token>.jpg (never www) */
+/**
+ * WhatsApp-reliable absolute image:
+ * - /uploads + onrender → direct
+ * - publisher .jpg/.png (tv9 etc.) → direct (WA can fetch; Netlify /og/img often cold-fails)
+ * - blocked CDNs / webp / no ext → Render /api/share/img/<token>.jpg (same host as uploads)
+ */
 const toAbsoluteImage = (image) => {
   if (!image || !String(image).trim()) return DEFAULT_OG;
   let img = String(image).trim();
@@ -115,7 +120,10 @@ const toAbsoluteImage = (image) => {
   if (img.startsWith(`${OG_HOST}/og/img/`)) return img;
   if (img.startsWith(`${OG_HOST}/assets/`)) return img;
   if (img.includes('onrender.com') && !/picsum\.photos/i.test(img)) return img;
-  return `${OG_HOST}/og/img/${toBase64Url(img)}.jpg`;
+  if (/\.(jpe?g|png)$/i.test(img) && !/picsum\.photos|ndtvimg|\.ndtv\./i.test(img)) {
+    return img;
+  }
+  return `${API}/api/share/img/${toBase64Url(img)}.jpg`;
 };
 
 const articleSharePath = (categorySlug, newsSlug) => {
@@ -134,7 +142,7 @@ const buildHtml = ({ title, description, image, pageUrl, shareUrl }) => {
   return `<!DOCTYPE html>
 <html lang="ta"><head>
 <meta charset="utf-8" />
-<!-- og-build: netlify-category-path-v17 -->
+<!-- og-build: netlify-category-path-v18 -->
 <title>${t}</title>
 <link rel="canonical" href="${article}" />
 <meta name="description" content="${d}" />
@@ -142,6 +150,7 @@ const buildHtml = ({ title, description, image, pageUrl, shareUrl }) => {
 <meta property="og:description" content="${d}" />
 <meta property="og:image" content="${img}" />
 <meta property="og:image:secure_url" content="${img}" />
+<meta property="og:image:type" content="image/jpeg" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:image:alt" content="${t}" />
@@ -161,90 +170,97 @@ const buildHtml = ({ title, description, image, pageUrl, shareUrl }) => {
 </body></html>`;
 };
 
+const fetchJsonWithRetry = async (url, attempts = 2) => {
+  let lastErr = null;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(i === 0 ? 12000 : 20000),
+      });
+      if (res.ok) return res.json();
+      lastErr = new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (lastErr) throw lastErr;
+  return null;
+};
+
 async function loadArticleMeta(slug) {
   try {
-    const artRes = await fetch(`${API}/api/articles/slug/${encodeURIComponent(slug)}`, {
-      headers: { Accept: 'application/json' },
-    });
-    if (artRes.ok) {
-      const json = await artRes.json();
-      const a = json?.data;
-      if (a?.title) {
-        const cat = a.category?.slug || '';
-        const newsSlug = a.slug || slug;
-        const path = articleSharePath(cat, newsSlug);
-        return {
-          title: clean(a.ogTitle || a.title, 110) || FALLBACK_TITLE,
-          description:
-            clean(
-              a.ogDescription || a.metaDescription || a.excerpt || stripHtml(a.content || ''),
-              200
-            ) || FALLBACK_DESC,
-          image: toAbsoluteImage(pickShareImage(a.ogImage, a.featuredImage)),
-          pageUrl: `${OG_HOST}${path}`,
-          shareUrl: `${OG_HOST}${path}`,
-          canonicalSlug: newsSlug,
-          categorySlug: cat,
-        };
-      }
+    const json = await fetchJsonWithRetry(
+      `${API}/api/articles/slug/${encodeURIComponent(slug)}`
+    );
+    const a = json?.data;
+    if (a?.title) {
+      const cat = a.category?.slug || '';
+      const newsSlug = a.slug || slug;
+      const path = articleSharePath(cat, newsSlug);
+      return {
+        title: clean(a.ogTitle || a.title, 110) || FALLBACK_TITLE,
+        description:
+          clean(
+            a.ogDescription || a.metaDescription || a.excerpt || stripHtml(a.content || ''),
+            200
+          ) || FALLBACK_DESC,
+        image: toAbsoluteImage(pickShareImage(a.ogImage, a.featuredImage)),
+        pageUrl: `${OG_HOST}${path}`,
+        shareUrl: `${OG_HOST}${path}`,
+        canonicalSlug: newsSlug,
+        categorySlug: cat,
+      };
     }
   } catch {
     /* fall through */
   }
 
   try {
-    const gRes = await fetch(`${API}/api/google-news/public/slug/${encodeURIComponent(slug)}`, {
-      headers: { Accept: 'application/json' },
-    });
-    if (gRes.ok) {
-      const json = await gRes.json();
-      const g = json?.data;
-      if (g?.title) {
-        const newsSlug = g.slug || slug;
-        const path = `/news/${encodeURIComponent(newsSlug)}`;
-        return {
-          title: clean(g.title, 110) || FALLBACK_TITLE,
-          description:
-            clean(g.excerpt || g.description || stripHtml(g.content || ''), 200) || FALLBACK_DESC,
-          image: toAbsoluteImage(g.image),
-          pageUrl: `${OG_HOST}${path}`,
-          shareUrl: `${OG_HOST}${path}`,
-          canonicalSlug: newsSlug,
-          categorySlug: '',
-        };
-      }
+    const json = await fetchJsonWithRetry(
+      `${API}/api/google-news/public/slug/${encodeURIComponent(slug)}`
+    );
+    const g = json?.data;
+    if (g?.title) {
+      const newsSlug = g.slug || slug;
+      const path = `/news/${encodeURIComponent(newsSlug)}`;
+      return {
+        title: clean(g.title, 110) || FALLBACK_TITLE,
+        description:
+          clean(g.excerpt || g.description || stripHtml(g.content || ''), 200) || FALLBACK_DESC,
+        image: toAbsoluteImage(g.image),
+        pageUrl: `${OG_HOST}${path}`,
+        shareUrl: `${OG_HOST}${path}`,
+        canonicalSlug: newsSlug,
+        categorySlug: '',
+      };
     }
   } catch {
     /* fall through */
   }
 
   try {
-    const alRes = await fetch(`${API}/api/albums/slug/${encodeURIComponent(slug)}`, {
-      headers: { Accept: 'application/json' },
-    });
-    if (alRes.ok) {
-      const json = await alRes.json();
-      const al = json?.data;
-      if (al?.title) {
-        const cover =
-          al.coverImage ||
-          al.images?.[0]?.webpUrl ||
-          al.images?.[0]?.url ||
-          al.images?.[0]?.thumbnailUrl ||
-          '';
-        const albumSlug = al.slug || slug;
-        const path = `/albums/${encodeURIComponent(albumSlug)}`;
-        return {
-          title: clean(al.title, 110) || FALLBACK_TITLE,
-          description: clean(al.description || al.title, 200) || FALLBACK_DESC,
-          image: toAbsoluteImage(cover),
-          pageUrl: `${OG_HOST}${path}`,
-          shareUrl: `${OG_HOST}${path}`,
-          canonicalSlug: albumSlug,
-          categorySlug: '',
-          kind: 'album',
-        };
-      }
+    const json = await fetchJsonWithRetry(`${API}/api/albums/slug/${encodeURIComponent(slug)}`);
+    const al = json?.data;
+    if (al?.title) {
+      const cover =
+        al.coverImage ||
+        al.images?.[0]?.webpUrl ||
+        al.images?.[0]?.url ||
+        al.images?.[0]?.thumbnailUrl ||
+        '';
+      const albumSlug = al.slug || slug;
+      const path = `/albums/${encodeURIComponent(albumSlug)}`;
+      return {
+        title: clean(al.title, 110) || FALLBACK_TITLE,
+        description: clean(al.description || al.title, 200) || FALLBACK_DESC,
+        image: toAbsoluteImage(cover),
+        pageUrl: `${OG_HOST}${path}`,
+        shareUrl: `${OG_HOST}${path}`,
+        canonicalSlug: albumSlug,
+        categorySlug: '',
+        kind: 'album',
+      };
     }
   } catch {
     /* fall through */

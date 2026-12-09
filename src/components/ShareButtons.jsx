@@ -55,7 +55,13 @@ const IconCopy = () => (
 const SHARE_HOST = 'https://thegreatindianews.netlify.app';
 const isLocalHost = (u = '') => /localhost|127\.0\.0\.1/i.test(u);
 
-const seg = (s = '') => encodeURIComponent(String(s).trim());
+/** Path segment: keep ASCII slugs readable; encode only when needed */
+const seg = (s = '') => {
+  const t = String(s || '').trim();
+  if (!t) return '';
+  if (/^[a-z0-9_-]+$/i.test(t)) return t;
+  return encodeURIComponent(t);
+};
 
 /**
  * Share: title + normal article path /{category}/{slug} (not /og/news).
@@ -65,11 +71,14 @@ const ShareButtons = ({ url, title, slug, categorySlug, kind = 'article' }) => {
   const siteBase = useMemo(() => getPublicSiteUrl(), []);
 
   const pageUrl = useMemo(() => {
-    if (url && /^https:\/\//i.test(url) && !isLocalHost(url)) return url;
-    if (kind === 'album' && slug) return `${siteBase}/albums/${slug}`;
-    if (slug && categorySlug) return `${siteBase}/${categorySlug}/${slug}`;
-    if (slug) return `${siteBase}/news/${slug}`;
-    return siteBase;
+    // Prefer slug+category so we never share www (missing edge OG) by accident
+    if (kind === 'album' && slug) return `${SHARE_HOST}/albums/${seg(slug)}`;
+    if (slug && categorySlug) return `${SHARE_HOST}/${seg(categorySlug)}/${seg(slug)}`;
+    if (slug) return `${SHARE_HOST}/news/${seg(slug)}`;
+    if (url && /^https:\/\//i.test(url) && !isLocalHost(url)) {
+      return String(url).replace(/https?:\/\/(www\.)?thegreatindianews\.com/i, SHARE_HOST);
+    }
+    return siteBase.replace(/https?:\/\/(www\.)?thegreatindianews\.com/i, SHARE_HOST);
   }, [url, slug, categorySlug, siteBase, kind]);
 
   const shareSlug = useMemo(() => {

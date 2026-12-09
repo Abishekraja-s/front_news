@@ -78,7 +78,7 @@ const rewriteToOgHost = (img = '') =>
 
 /**
  * Absolute HTTPS featured image for WhatsApp/Facebook.
- * ALWAYS netlify.app — never www (404). External → /og/img/<token>.jpg
+ * Uploads + publisher JPEG/PNG → direct; blocked CDNs → Render path proxy.
  */
 const toAbsoluteImage = (image) => {
   if (!image || !String(image).trim()) return DEFAULT_OG;
@@ -89,14 +89,13 @@ const toAbsoluteImage = (image) => {
   img = stripImageQuery(img);
   img = rewriteToOgHost(img);
   if (isLocal(img) || !img.startsWith('https://')) return DEFAULT_OG;
-  // Already a working Netlify OG proxy URL
   if (img.startsWith(`${OG_HOST}/og/img/`)) return img;
-  // Site static default only — keep on netlify.app (never www)
   if (img.startsWith(`${OG_HOST}/assets/`)) return img;
-  // API uploads on Render — direct HTTPS OK for crawlers
   if (img.includes('onrender.com') && !/picsum\.photos/i.test(img)) return img;
-  // BBC / tv9 / picsum / any other host → ALWAYS netlify.app /og/img/<token>.jpg
-  return `${OG_HOST}/og/img/${toBase64Url(img)}.jpg`;
+  if (/\.(jpe?g|png)$/i.test(img) && !/picsum\.photos|ndtvimg|\.ndtv\./i.test(img)) {
+    return img;
+  }
+  return `${API}/api/share/img/${toBase64Url(img)}.jpg`;
 };
 
 const renderHtml = ({ title, description, image, pageUrl, shareUrl }, { redirect = false } = {}) => {
@@ -117,7 +116,7 @@ const renderHtml = ({ title, description, image, pageUrl, shareUrl }, { redirect
 <html lang="ta">
 <head>
   <meta charset="utf-8" />
-  <!-- og-build: netlify-category-path-v16 -->
+  <!-- og-build: netlify-category-path-v18 -->
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${t}</title>
   <link rel="canonical" href="${article}" />
