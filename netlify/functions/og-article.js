@@ -38,14 +38,50 @@ const stripImageQuery = (u = '') => {
 const isWeakImage = (u = '') =>
   !u || /default-og-image\.jpg/i.test(u);
 
-/** Prefer real featuredImage over default ogImage; picsum still OK (proxied). */
+const isEphemeralUpload = (u = '') => /\/uploads\//i.test(String(u));
+const isExternalHttp = (u = '') =>
+  /^https:\/\//i.test(String(u)) &&
+  !/onrender\.com|netlify\.app|thegreatindianews\.com/i.test(String(u));
+
+/** Prefer durable external URLs (proxied) over Render /uploads (often wiped). */
 const pickShareImage = (ogImage, featuredImage) => {
   const og = String(ogImage || '').trim();
   const feat = String(featuredImage || '').trim();
+  if (og && !isWeakImage(og) && isExternalHttp(og)) return og;
+  if (feat && !isWeakImage(feat) && isExternalHttp(feat)) return feat;
+  if (feat && !isWeakImage(feat) && !isEphemeralUpload(feat)) return feat;
+  if (og && !isWeakImage(og) && !isEphemeralUpload(og)) return og;
   if (feat && !isWeakImage(feat)) return feat;
   if (og && !isWeakImage(og)) return og;
-  if (feat) return feat;
-  return og;
+  return feat || og;
+};
+
+const ensureReachableImage = async (img) => {
+  const candidate = String(img || '').trim() || DEFAULT_OG;
+  if (candidate === DEFAULT_OG) return DEFAULT_OG;
+  try {
+    const head = await fetch(candidate, {
+      method: 'HEAD',
+      redirect: 'follow',
+      signal: AbortSignal.timeout(4500),
+    });
+    if (head.ok) {
+      const ct = (head.headers.get('content-type') || '').toLowerCase();
+      if (!ct || ct.startsWith('image/') || ct.includes('octet-stream')) return candidate;
+    }
+    if (head.status === 405 || head.status === 501 || head.status === 403) {
+      const get = await fetch(candidate, {
+        method: 'GET',
+        redirect: 'follow',
+        headers: { Range: 'bytes=0-1023' },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (get.ok || get.status === 206) return candidate;
+    }
+  } catch {
+    /* fall through */
+  }
+  return DEFAULT_OG;
 };
 
 const escapeHtml = (s = '') =>
@@ -116,7 +152,7 @@ const renderHtml = ({ title, description, image, pageUrl, shareUrl }, { redirect
 <html lang="ta">
 <head>
   <meta charset="utf-8" />
-  <!-- og-build: netlify-category-path-v19 -->
+  <!-- og-build: netlify-category-path-v20 -->
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${t}</title>
   <link rel="canonical" href="${article}" />
@@ -127,6 +163,7 @@ const renderHtml = ({ title, description, image, pageUrl, shareUrl }, { redirect
   <meta property="og:description" content="${d}" />
   <meta property="og:image" content="${img}" />
   <meta property="og:image:secure_url" content="${img}" />
+  <meta property="og:image:type" content="image/jpeg" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="${t}" />
@@ -171,7 +208,9 @@ async function loadMeta(slug) {
               a.ogDescription || a.metaDescription || a.excerpt || stripHtml(a.content || ''),
               200
             ) || FALLBACK_DESC,
-          image: toAbsoluteImage(pickShareImage(a.ogImage, a.featuredImage)),
+          image: await ensureReachableImage(
+            toAbsoluteImage(pickShareImage(a.ogImage, a.featuredImage))
+          ),
           pageUrl: `${OG_HOST}${path}`,
           shareUrl: `${OG_HOST}${path}`,
           canonicalSlug: newsSlug,

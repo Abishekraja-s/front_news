@@ -68,13 +68,52 @@ const stripImageQuery = (u = '') => {
 
 const isWeakImage = (u = '') => !u || /default-og-image\.jpg/i.test(u);
 
+const isEphemeralUpload = (u = '') => /\/uploads\//i.test(String(u));
+const isExternalHttp = (u = '') =>
+  /^https:\/\//i.test(String(u)) &&
+  !/onrender\.com|netlify\.app|thegreatindianews\.com/i.test(String(u));
+
+/** Prefer durable external URLs (we proxy them) over Render /uploads (often wiped). */
 const pickShareImage = (ogImage, featuredImage) => {
   const og = String(ogImage || '').trim();
   const feat = String(featuredImage || '').trim();
+  if (og && !isWeakImage(og) && isExternalHttp(og)) return og;
+  if (feat && !isWeakImage(feat) && isExternalHttp(feat)) return feat;
+  if (feat && !isWeakImage(feat) && !isEphemeralUpload(feat)) return feat;
+  if (og && !isWeakImage(og) && !isEphemeralUpload(og)) return og;
   if (feat && !isWeakImage(feat)) return feat;
   if (og && !isWeakImage(og)) return og;
-  if (feat) return feat;
-  return og;
+  return feat || og;
+};
+
+/** WhatsApp drops the whole card when og:image 404s — verify before emit. */
+const ensureReachableImage = async (img) => {
+  const candidate = String(img || '').trim() || DEFAULT_OG;
+  if (candidate === DEFAULT_OG) return DEFAULT_OG;
+  try {
+    const head = await fetch(candidate, {
+      method: 'HEAD',
+      redirect: 'follow',
+      signal: AbortSignal.timeout(4500),
+    });
+    if (head.ok) {
+      const ct = (head.headers.get('content-type') || '').toLowerCase();
+      if (!ct || ct.startsWith('image/') || ct.includes('octet-stream')) return candidate;
+    }
+    // Some hosts reject HEAD — probe first byte
+    if (head.status === 405 || head.status === 501 || head.status === 403) {
+      const get = await fetch(candidate, {
+        method: 'GET',
+        redirect: 'follow',
+        headers: { Range: 'bytes=0-1023' },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (get.ok || get.status === 206) return candidate;
+    }
+  } catch {
+    /* fall through */
+  }
+  return DEFAULT_OG;
 };
 
 const escapeHtml = (s = '') =>
@@ -143,7 +182,7 @@ const buildHtml = ({ title, description, image, pageUrl, shareUrl }) => {
   return `<!DOCTYPE html>
 <html lang="ta"><head>
 <meta charset="utf-8" />
-<!-- og-build: netlify-category-path-v19 -->
+<!-- og-build: netlify-category-path-v20 -->
 <title>${t}</title>
 <link rel="canonical" href="${article}" />
 <meta name="description" content="${d}" />
@@ -199,6 +238,9 @@ async function loadArticleMeta(slug) {
       const cat = a.category?.slug || '';
       const newsSlug = a.slug || slug;
       const path = articleSharePath(cat, newsSlug);
+      const image = await ensureReachableImage(
+        toAbsoluteImage(pickShareImage(a.ogImage, a.featuredImage))
+      );
       return {
         title: clean(a.ogTitle || a.title, 110) || FALLBACK_TITLE,
         description:
@@ -206,7 +248,7 @@ async function loadArticleMeta(slug) {
             a.ogDescription || a.metaDescription || a.excerpt || stripHtml(a.content || ''),
             200
           ) || FALLBACK_DESC,
-        image: toAbsoluteImage(pickShareImage(a.ogImage, a.featuredImage)),
+        image,
         pageUrl: `${OG_HOST}${path}`,
         shareUrl: `${OG_HOST}${path}`,
         canonicalSlug: newsSlug,
@@ -225,11 +267,12 @@ async function loadArticleMeta(slug) {
     if (g?.title) {
       const newsSlug = g.slug || slug;
       const path = `/news/${encodeURIComponent(newsSlug)}`;
+      const image = await ensureReachableImage(toAbsoluteImage(g.image));
       return {
         title: clean(g.title, 110) || FALLBACK_TITLE,
         description:
           clean(g.excerpt || g.description || stripHtml(g.content || ''), 200) || FALLBACK_DESC,
-        image: toAbsoluteImage(g.image),
+        image,
         pageUrl: `${OG_HOST}${path}`,
         shareUrl: `${OG_HOST}${path}`,
         canonicalSlug: newsSlug,
@@ -252,10 +295,11 @@ async function loadArticleMeta(slug) {
         '';
       const albumSlug = al.slug || slug;
       const path = `/albums/${encodeURIComponent(albumSlug)}`;
+      const image = await ensureReachableImage(toAbsoluteImage(cover));
       return {
         title: clean(al.title, 110) || FALLBACK_TITLE,
         description: clean(al.description || al.title, 200) || FALLBACK_DESC,
-        image: toAbsoluteImage(cover),
+        image,
         pageUrl: `${OG_HOST}${path}`,
         shareUrl: `${OG_HOST}${path}`,
         canonicalSlug: albumSlug,
@@ -323,7 +367,8 @@ export default async (request, context) => {
       status: 200,
       headers: {
         'content-type': 'text/html; charset=utf-8',
-        'cache-control': 'public, max-age=300',
+        // Short TTL so image/title fixes reach WhatsApp faster after deploy
+        'cache-control': 'public, max-age=60',
       },
     });
   } catch {
