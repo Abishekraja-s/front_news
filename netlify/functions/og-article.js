@@ -236,7 +236,7 @@ async function loadMeta(slug) {
           title: clean(g.title, 110) || FALLBACK_TITLE,
           description:
             clean(g.excerpt || g.description || stripHtml(g.content || ''), 200) || FALLBACK_DESC,
-          image: toAbsoluteImage(g.image),
+          image: await ensureReachableImage(toAbsoluteImage(g.image)),
           pageUrl: `${OG_HOST}${path}`,
           shareUrl: `${OG_HOST}${path}`,
           canonicalSlug: newsSlug,
@@ -266,7 +266,7 @@ async function loadMeta(slug) {
         return {
           title: clean(al.title, 110) || FALLBACK_TITLE,
           description: clean(al.description || al.title, 200) || FALLBACK_DESC,
-          image: toAbsoluteImage(cover),
+          image: await ensureReachableImage(toAbsoluteImage(cover)),
           pageUrl: `${OG_HOST}${path}`,
           shareUrl: `${OG_HOST}${path}`,
           canonicalSlug: albumSlug,
