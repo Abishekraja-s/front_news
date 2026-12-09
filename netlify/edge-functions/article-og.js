@@ -104,9 +104,9 @@ const rewriteToOgHost = (img = '') =>
 
 /**
  * WhatsApp-reliable absolute image:
- * - /uploads + onrender → direct
- * - publisher .jpg/.png (tv9 etc.) → direct (WA can fetch; Netlify /og/img often cold-fails)
- * - blocked CDNs / webp / no ext → Render /api/share/img/<token>.jpg (same host as uploads)
+ * - our /uploads + onrender (non-picsum) → direct
+ * - ALL other external hosts (tv9, ndtv, etc.) → Render /api/share/img/<token>.jpg
+ *   (same host as working crime uploads; path token, no ?query)
  */
 const toAbsoluteImage = (image) => {
   if (!image || !String(image).trim()) return DEFAULT_OG;
@@ -119,10 +119,11 @@ const toAbsoluteImage = (image) => {
   if (/localhost|127\.0\.0\.1/i.test(img) || !img.startsWith('https://')) return DEFAULT_OG;
   if (img.startsWith(`${OG_HOST}/og/img/`)) return img;
   if (img.startsWith(`${OG_HOST}/assets/`)) return img;
-  if (img.includes('onrender.com') && !/picsum\.photos/i.test(img)) return img;
-  if (/\.(jpe?g|png)$/i.test(img) && !/picsum\.photos|ndtvimg|\.ndtv\./i.test(img)) {
+  // Own API uploads only — never third-party CDNs (WhatsApp often drops bare tv9 cards)
+  if (img.includes('onrender.com') && img.includes('/uploads/') && !/picsum\.photos/i.test(img)) {
     return img;
   }
+  if (img.includes(`${API}/api/share/img/`)) return img;
   return `${API}/api/share/img/${toBase64Url(img)}.jpg`;
 };
 
@@ -142,7 +143,7 @@ const buildHtml = ({ title, description, image, pageUrl, shareUrl }) => {
   return `<!DOCTYPE html>
 <html lang="ta"><head>
 <meta charset="utf-8" />
-<!-- og-build: netlify-category-path-v18 -->
+<!-- og-build: netlify-category-path-v19 -->
 <title>${t}</title>
 <link rel="canonical" href="${article}" />
 <meta name="description" content="${d}" />
