@@ -48,36 +48,42 @@ const IconCopy = () => (
   </svg>
 );
 
-/** Working Netlify OG host (www /og is 404 until DNS points at this Netlify site). */
-const NETLIFY_OG_HOST = 'https://thegreatindianews.netlify.app';
+/**
+ * Share host must be netlify.app so WhatsApp bots hit edge OG + /og/img JPEG.
+ * www often lacks /og/img → blank thumbnail.
+ */
+const SHARE_HOST = 'https://thegreatindianews.netlify.app';
 const isLocalHost = (u = '') => /localhost|127\.0\.0\.1/i.test(u);
 
+const seg = (s = '') => encodeURIComponent(String(s).trim());
+
 /**
- * Share: title + link only.
- * Official brand icon colors on light tiles (clipped corner).
+ * Share: title + normal article path /{category}/{slug} (not /og/news).
+ * kind: 'article' | 'album' | 'google-news'
  */
-const ShareButtons = ({ url, title, slug, categorySlug }) => {
+const ShareButtons = ({ url, title, slug, categorySlug, kind = 'article' }) => {
   const siteBase = useMemo(() => getPublicSiteUrl(), []);
 
   const pageUrl = useMemo(() => {
     if (url && /^https:\/\//i.test(url) && !isLocalHost(url)) return url;
+    if (kind === 'album' && slug) return `${siteBase}/albums/${slug}`;
     if (slug && categorySlug) return `${siteBase}/${categorySlug}/${slug}`;
     if (slug) return `${siteBase}/news/${slug}`;
     return siteBase;
-  }, [url, slug, categorySlug, siteBase]);
+  }, [url, slug, categorySlug, siteBase, kind]);
 
-  /** Prefer prop slug; else parse from article URL so share always hits /og/news. */
   const shareSlug = useMemo(() => {
     if (slug) return String(slug).trim();
     const candidate = url || pageUrl || '';
     try {
-      const u = new URL(candidate, 'https://thegreatindianews.netlify.app');
+      const u = new URL(candidate, SHARE_HOST);
       const parts = u.pathname.split('/').filter(Boolean);
       if (parts[0] === 'og' && parts[1] === 'news' && parts[2]) {
         return decodeURIComponent(parts[2]);
       }
-      if (parts[0] === 'news' && parts[1]) return decodeURIComponent(parts[1]);
       if (parts[0] === 'albums' && parts[1]) return decodeURIComponent(parts[1]);
+      if (parts[0] === 'news' && parts[1]) return decodeURIComponent(parts[1]);
+      if (parts[0] === 'post' && parts[1]) return decodeURIComponent(parts[1]);
       if (parts.length >= 2) return decodeURIComponent(parts[parts.length - 1]);
     } catch {
       /* ignore */
@@ -85,24 +91,40 @@ const ShareButtons = ({ url, title, slug, categorySlug }) => {
     return '';
   }, [slug, url, pageUrl]);
 
+  const parsedCategory = useMemo(() => {
+    if (categorySlug) return String(categorySlug).trim();
+    const candidate = url || pageUrl || '';
+    try {
+      const u = new URL(candidate, SHARE_HOST);
+      const parts = u.pathname.split('/').filter(Boolean);
+      if (
+        parts.length >= 2 &&
+        !['og', 'news', 'post', 'albums', 'admin', 'explore'].includes(parts[0])
+      ) {
+        return decodeURIComponent(parts[0]);
+      }
+    } catch {
+      /* ignore */
+    }
+    return '';
+  }, [categorySlug, url, pageUrl]);
+
   /**
-   * WhatsApp/Facebook need server HTML with og:* (SPA has none).
-   * ALWAYS use netlify.app /og/news until www DNS serves /og with 200.
-   * VITE_SHARE_VIA_SITE=true → www only after that works.
+   * Human + bot share URL: /{category}/{slug} on netlify.app
+   * Edge function injects og:* for bots; SPA serves humans.
    */
   const previewUrl = useMemo(() => {
-    if (!shareSlug) return pageUrl;
-    const enc = encodeURIComponent(shareSlug);
-    const viaWww =
-      String(import.meta.env.VITE_SHARE_VIA_SITE || '').toLowerCase() === 'true' &&
-      siteBase &&
-      !isLocalHost(siteBase) &&
-      /thegreatindianews\.com$/i.test(
-        String(siteBase).replace(/^https?:\/\//i, '').split('/')[0]
-      );
-    if (viaWww) return `${siteBase.replace(/\/$/, '')}/og/news/${enc}?v=15`;
-    return `${NETLIFY_OG_HOST}/og/news/${enc}?v=15`;
-  }, [shareSlug, siteBase, pageUrl]);
+    if (!shareSlug) return pageUrl.replace(/https?:\/\/(www\.)?thegreatindianews\.com/i, SHARE_HOST);
+
+    const isAlbum =
+      kind === 'album' || /\/albums\//i.test(String(url || pageUrl || ''));
+    if (isAlbum) return `${SHARE_HOST}/albums/${seg(shareSlug)}`;
+
+    if (parsedCategory) {
+      return `${SHARE_HOST}/${seg(parsedCategory)}/${seg(shareSlug)}`;
+    }
+    return `${SHARE_HOST}/news/${seg(shareSlug)}`;
+  }, [shareSlug, parsedCategory, kind, url, pageUrl]);
 
   // WhatsApp / Instagram caption: title + link
   const shareText = useMemo(() => {

@@ -3,6 +3,7 @@
  * Crawlers (WhatsApp/Facebook) do not run React; they read this response.
  *
  * Route: /og/news/:slug  →  /.netlify/functions/og-article?slug=:slug
+ * Fallback only — primary shares use /{category}/{slug} via edge article-og.
  */
 
 const API = (process.env.VITE_API_URL || 'https://news-backend-pxp9-a6j6.onrender.com').replace(
@@ -116,7 +117,7 @@ const renderHtml = ({ title, description, image, pageUrl, shareUrl }, { redirect
 <html lang="ta">
 <head>
   <meta charset="utf-8" />
-  <!-- og-build: netlify-hardcoded-v15 -->
+  <!-- og-build: netlify-category-path-v16 -->
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${t}</title>
   <link rel="canonical" href="${article}" />
@@ -159,6 +160,11 @@ async function loadMeta(slug) {
       const json = await artRes.json();
       const a = json?.data;
       if (a?.title) {
+        const cat = a.category?.slug || '';
+        const newsSlug = a.slug || slug;
+        const path = cat
+          ? `/${encodeURIComponent(cat)}/${encodeURIComponent(newsSlug)}`
+          : `/news/${encodeURIComponent(newsSlug)}`;
         return {
           title: clean(a.ogTitle || a.title, 110) || FALLBACK_TITLE,
           description:
@@ -167,10 +173,10 @@ async function loadMeta(slug) {
               200
             ) || FALLBACK_DESC,
           image: toAbsoluteImage(pickShareImage(a.ogImage, a.featuredImage)),
-          pageUrl: a.category?.slug
-            ? `${SITE}/${a.category.slug}/${a.slug || slug}`
-            : `${SITE}/news/${a.slug || slug}`,
-          canonicalSlug: a.slug || slug,
+          pageUrl: `${OG_HOST}${path}`,
+          shareUrl: `${OG_HOST}${path}`,
+          canonicalSlug: newsSlug,
+          categorySlug: cat,
         };
       }
     }
@@ -186,13 +192,16 @@ async function loadMeta(slug) {
       const json = await gRes.json();
       const g = json?.data;
       if (g?.title) {
+        const newsSlug = g.slug || slug;
+        const path = `/news/${encodeURIComponent(newsSlug)}`;
         return {
           title: clean(g.title, 110) || FALLBACK_TITLE,
           description:
             clean(g.excerpt || g.description || stripHtml(g.content || ''), 200) || FALLBACK_DESC,
           image: toAbsoluteImage(g.image),
-          pageUrl: `${SITE}/news/${g.slug || slug}`,
-          canonicalSlug: g.slug || slug,
+          pageUrl: `${OG_HOST}${path}`,
+          shareUrl: `${OG_HOST}${path}`,
+          canonicalSlug: newsSlug,
         };
       }
     }
@@ -214,12 +223,15 @@ async function loadMeta(slug) {
           al.images?.[0]?.url ||
           al.images?.[0]?.thumbnailUrl ||
           '';
+        const albumSlug = al.slug || slug;
+        const path = `/albums/${encodeURIComponent(albumSlug)}`;
         return {
           title: clean(al.title, 110) || FALLBACK_TITLE,
           description: clean(al.description || al.title, 200) || FALLBACK_DESC,
           image: toAbsoluteImage(cover),
-          pageUrl: `${SITE}/albums/${al.slug || slug}`,
-          canonicalSlug: al.slug || slug,
+          pageUrl: `${OG_HOST}${path}`,
+          shareUrl: `${OG_HOST}${path}`,
+          canonicalSlug: albumSlug,
         };
       }
     }
@@ -247,9 +259,12 @@ export async function handler(event) {
   try {
     const decoded = decodeURIComponent(slug);
     const meta = await loadMeta(decoded);
-    // Prefer DB canonical slug in og:url (fixes Tanglish near-miss shares)
-    const canon = meta?.canonicalSlug || decoded;
-    const shareUrl = `${OG_HOST}/og/news/${encodeURIComponent(canon)}`;
+    // Prefer category article path (not /og/news) for og:url + canonical
+    const shareUrl =
+      meta?.shareUrl ||
+      (meta?.canonicalSlug
+        ? `${OG_HOST}/news/${encodeURIComponent(meta.canonicalSlug)}`
+        : `${OG_HOST}/news/${encodeURIComponent(decoded)}`);
     // Always HTTP 200 — WhatsApp ignores og:* on 404 and shows raw URL only.
     if (!meta) {
       return {
@@ -281,7 +296,10 @@ export async function handler(event) {
       // NEVER meta-refresh redirect — WhatsApp Web uses a browser UA and follows
       // refresh to www (Hostinger SPA has no og:*) → preview shows raw URL only.
       // Humans can click "Continue to article".
-      body: renderHtml({ ...meta, shareUrl }, { redirect: false }),
+      body: renderHtml(
+        { ...meta, pageUrl: meta.pageUrl || shareUrl, shareUrl },
+        { redirect: false }
+      ),
     };
   } catch (err) {
     return {

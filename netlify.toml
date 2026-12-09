@@ -10,11 +10,7 @@
   OG_PROXY_HOST = "https://thegreatindianews.netlify.app"
   NODE_VERSION = "20"
 
-# Dedicated share page for WhatsApp / Facebook image previews.
-# ShareButtons default to https://thegreatindianews.netlify.app/og/news/:slug
-# For www.thegreatindianews.com/og/* to work: add www as custom domain on THIS
-# Netlify site (DNS CNAME www → thegreatindianews.netlify.app), then set
-# VITE_SHARE_VIA_SITE=true and redeploy.
+# Legacy share page (fallback only). Primary shares use /{category}/{slug}.
 [[redirects]]
   from = "/og/news/:slug"
   to = "/.netlify/functions/og-article?slug=:slug"
@@ -28,10 +24,10 @@
   status = 200
   force = true
 
-# Edge: when bots open normal /news/* links, still inject OG + image
+# Edge: bots on /{category}/{slug}, /news/*, /albums/* get OG HTML; humans get SPA
 [[edge_functions]]
   function = "article-og"
-  path = "/news/*"
+  path = "/*"
 
 # SPA fallback (after /og and edge)
 [[redirects]]

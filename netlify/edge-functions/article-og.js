@@ -1,9 +1,44 @@
 /**
- * Netlify Edge: bots hitting /news/:slug get full OG HTML (SPA does not run JS for them).
+ * Netlify Edge: bots hitting /{category}/{slug} or /news/:slug get full OG HTML
+ * (SPA does not run JS for them). Humans always get context.next() → SPA.
  */
 
 const BOT_RE =
   /whatsapp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview|vkShare|Iframely|Pinterest|Googlebot|bot|crawler|spider|preview/i;
+
+/** App roots that are never article category slugs */
+const RESERVED_ROOTS = new Set([
+  'admin',
+  'api',
+  'og',
+  'assets',
+  'explore',
+  'marketplace',
+  'seller',
+  'matrimony',
+  'astrology',
+  'live-sports',
+  'government-notifications',
+  'google-news',
+  'travel-updates',
+  'author',
+  'search',
+  'about',
+  'contact',
+  'privacy-policy',
+  'terms',
+  'editorial-policy',
+  'correction-policy',
+  'copyright',
+  'grievance',
+  'disclaimer',
+  'marketplace-disclaimer',
+  'matrimony-disclaimer',
+  'gdpr-privacy-policy',
+  'advertise',
+  'login',
+  'register',
+]);
 
 const API = (Deno.env.get('VITE_API_URL') || 'https://news-backend-pxp9-a6j6.onrender.com').replace(
   /\/$/,
@@ -83,18 +118,23 @@ const toAbsoluteImage = (image) => {
   return `${OG_HOST}/og/img/${toBase64Url(img)}.jpg`;
 };
 
+const articleSharePath = (categorySlug, newsSlug) => {
+  const slug = encodeURIComponent(newsSlug);
+  if (categorySlug) return `/${encodeURIComponent(categorySlug)}/${slug}`;
+  return `/news/${slug}`;
+};
+
 const buildHtml = ({ title, description, image, pageUrl, shareUrl }) => {
   const t = escapeHtml(title || FALLBACK_TITLE);
   const d = escapeHtml(description || FALLBACK_DESC);
   const img = escapeHtml(image || DEFAULT_OG);
   const article = escapeHtml(pageUrl);
-  // og:url = this crawler document (or /og/news), never SPA-only mismatch
   const ogUrl = escapeHtml(shareUrl || pageUrl);
 
   return `<!DOCTYPE html>
 <html lang="ta"><head>
 <meta charset="utf-8" />
-<!-- og-build: netlify-hardcoded-v15 -->
+<!-- og-build: netlify-category-path-v17 -->
 <title>${t}</title>
 <link rel="canonical" href="${article}" />
 <meta name="description" content="${d}" />
@@ -117,6 +157,7 @@ const buildHtml = ({ title, description, image, pageUrl, shareUrl }) => {
 <h1>${t}</h1>
 <p>${d}</p>
 <img src="${img}" alt="${t}" width="1200" height="630" />
+<p><a href="${article}">Continue to article →</a></p>
 </body></html>`;
 };
 
@@ -129,6 +170,9 @@ async function loadArticleMeta(slug) {
       const json = await artRes.json();
       const a = json?.data;
       if (a?.title) {
+        const cat = a.category?.slug || '';
+        const newsSlug = a.slug || slug;
+        const path = articleSharePath(cat, newsSlug);
         return {
           title: clean(a.ogTitle || a.title, 110) || FALLBACK_TITLE,
           description:
@@ -137,10 +181,10 @@ async function loadArticleMeta(slug) {
               200
             ) || FALLBACK_DESC,
           image: toAbsoluteImage(pickShareImage(a.ogImage, a.featuredImage)),
-          pageUrl: a.category?.slug
-            ? `${SITE}/${a.category.slug}/${a.slug || slug}`
-            : `${SITE}/news/${a.slug || slug}`,
-          canonicalSlug: a.slug || slug,
+          pageUrl: `${OG_HOST}${path}`,
+          shareUrl: `${OG_HOST}${path}`,
+          canonicalSlug: newsSlug,
+          categorySlug: cat,
         };
       }
     }
@@ -156,13 +200,17 @@ async function loadArticleMeta(slug) {
       const json = await gRes.json();
       const g = json?.data;
       if (g?.title) {
+        const newsSlug = g.slug || slug;
+        const path = `/news/${encodeURIComponent(newsSlug)}`;
         return {
           title: clean(g.title, 110) || FALLBACK_TITLE,
           description:
             clean(g.excerpt || g.description || stripHtml(g.content || ''), 200) || FALLBACK_DESC,
           image: toAbsoluteImage(g.image),
-          pageUrl: `${SITE}/news/${g.slug || slug}`,
-          canonicalSlug: g.slug || slug,
+          pageUrl: `${OG_HOST}${path}`,
+          shareUrl: `${OG_HOST}${path}`,
+          canonicalSlug: newsSlug,
+          categorySlug: '',
         };
       }
     }
@@ -184,12 +232,17 @@ async function loadArticleMeta(slug) {
           al.images?.[0]?.url ||
           al.images?.[0]?.thumbnailUrl ||
           '';
+        const albumSlug = al.slug || slug;
+        const path = `/albums/${encodeURIComponent(albumSlug)}`;
         return {
           title: clean(al.title, 110) || FALLBACK_TITLE,
           description: clean(al.description || al.title, 200) || FALLBACK_DESC,
           image: toAbsoluteImage(cover),
-          pageUrl: `${SITE}/albums/${al.slug || slug}`,
-          canonicalSlug: al.slug || slug,
+          pageUrl: `${OG_HOST}${path}`,
+          shareUrl: `${OG_HOST}${path}`,
+          canonicalSlug: albumSlug,
+          categorySlug: '',
+          kind: 'album',
         };
       }
     }
@@ -200,22 +253,56 @@ async function loadArticleMeta(slug) {
   return null;
 }
 
+/** Parse /news/slug, /post/slug, /albums/slug, or /{category}/slug */
+const parseShareTarget = (pathname = '') => {
+  const parts = String(pathname || '')
+    .split('/')
+    .filter(Boolean);
+  if (parts.length < 2) return null;
+
+  const [root, second] = parts;
+  if (!second) return null;
+
+  if (root === 'albums') {
+    return { kind: 'album', slug: decodeURIComponent(second) };
+  }
+  if (root === 'news' || root === 'post') {
+    return { kind: 'article', slug: decodeURIComponent(second), categoryHint: '' };
+  }
+  if (RESERVED_ROOTS.has(root)) return null;
+  // /{category}/{articleSlug}
+  return {
+    kind: 'article',
+    slug: decodeURIComponent(second),
+    categoryHint: decodeURIComponent(root),
+  };
+};
+
 export default async (request, context) => {
   const ua = request.headers.get('user-agent') || '';
   if (!BOT_RE.test(ua)) return context.next();
 
   const url = new URL(request.url);
-  const parts = url.pathname.split('/').filter(Boolean);
-  if (parts[0] !== 'news' || !parts[1]) return context.next();
-  const slug = decodeURIComponent(parts[1]);
+  const target = parseShareTarget(url.pathname);
+  if (!target?.slug) return context.next();
 
   try {
-    const meta = await loadArticleMeta(slug);
+    const meta = await loadArticleMeta(target.slug);
     if (!meta?.title) return context.next();
-    const canon = meta.canonicalSlug || slug;
-    const shareUrl = `${OG_HOST}/og/news/${encodeURIComponent(canon)}`;
 
-    return new Response(buildHtml({ ...meta, shareUrl }), {
+    // Prefer the path the bot actually opened when it already looks like category/slug
+    let shareUrl = meta.shareUrl;
+    if (target.kind === 'article' && target.categoryHint) {
+      shareUrl = `${OG_HOST}/${encodeURIComponent(target.categoryHint)}/${encodeURIComponent(
+        meta.canonicalSlug || target.slug
+      )}`;
+    } else if (target.kind === 'album') {
+      shareUrl = `${OG_HOST}/albums/${encodeURIComponent(meta.canonicalSlug || target.slug)}`;
+    }
+
+    const pageUrl = shareUrl;
+
+    return new Response(buildHtml({ ...meta, pageUrl, shareUrl }), {
       status: 200,
       headers: {
         'content-type': 'text/html; charset=utf-8',
